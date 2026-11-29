@@ -12,7 +12,7 @@
  *   --require                            fail instead of skipping when PostgreSQL is not installed
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,11 +56,36 @@ try {
   if (!failed) psql(migrations('0003_pevv_no_size_cap.sql'), '0003 (first run)');
   if (!failed) psql(migrations('0003_pevv_no_size_cap.sql'), '0003 (second run: must be idempotent)');
   let ok = 0;
-  if (!failed) {
-    const p = psql(join(root, 'tests', 'sql', 'hardening.test.sql'), 'hardening tests');
+  const count = (p) => {
     const lines = `${p.stderr}\n${p.stdout}`.split('\n').filter((l) => /ok: /.test(l));
-    ok = lines.length;
     for (const l of lines) console.log(l.replace(/^.*NOTICE:\s*/, ''));
+    return lines.length;
+  };
+  if (!failed) ok += count(psql(join(root, 'tests', 'sql', 'hardening.test.sql'), 'hardening tests'));
+  // supabase/bootstrap.sql on a fresh database (what a self-hoster pastes into the SQL editor): twice, then the same checks.
+  if (!failed) {
+    const boot = readFileSync(join(root, 'supabase', 'bootstrap.sql'), 'utf8').replace(/\r\n/g, '\n');
+    for (const n of ['0002_pevv_hardening.sql', '0003_pevv_no_size_cap.sql']) {
+      if (!boot.includes(readFileSync(migrations(n), 'utf8').replace(/\r\n/g, '\n'))) { failed = true; console.error(`FAILED bootstrap.sql does not contain ${n} unchanged`); }
+    }
+    const pg = (db, file, label) => {
+      const p = run(bin('psql'), ['-h', '127.0.0.1', '-p', port, '-U', 'postgres', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', db, '-f', file]);
+      if (p.status !== 0) { failed = true; console.error(`FAILED ${label}\n${p.stderr}`); }
+      return p;
+    };
+    if (!failed) {
+      const mk = run(bin('psql'), ['-h', '127.0.0.1', '-p', port, '-U', 'postgres', '-X', '-q', '-d', 'postgres', '-c', 'create database pevv_boot']);
+      if (mk.status !== 0) { failed = true; console.error(`FAILED create database\n${mk.stderr}`); }
+    }
+    if (!failed) {
+      // The roles are cluster-wide and already exist from the first run.
+      const stubFile = join(tmp, 'stub-boot.sql');
+      writeFileSync(stubFile, readFileSync(join(root, 'tests', 'sql', 'stub.sql'), 'utf8').replace(/^create role .*$/gm, ''));
+      pg('pevv_boot', stubFile, 'stub (bootstrap database)');
+      if (!failed) pg('pevv_boot', join(root, 'supabase', 'bootstrap.sql'), 'bootstrap.sql (first run)');
+      if (!failed) pg('pevv_boot', join(root, 'supabase', 'bootstrap.sql'), 'bootstrap.sql (second run: must be idempotent)');
+      if (!failed) ok += count(pg('pevv_boot', join(root, 'tests', 'sql', 'bootstrap.test.sql'), 'bootstrap smoke test'));
+    }
   }
   console.log(`\nSQL tests: ${failed ? 'FAILED' : 'passed'} (${ok} checks ok, PostgreSQL ${probe.stdout.trim()})`);
 } catch (e) {

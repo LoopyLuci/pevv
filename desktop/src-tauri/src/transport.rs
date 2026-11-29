@@ -11,7 +11,7 @@
 // Without the `transferd` feature only the status side is used; the rest is the same surface.
 #![cfg_attr(not(feature = "transferd"), allow(dead_code))]
 
-use crate::transport_core::{PeerState, Settings, SettingsStore, Staged};
+use crate::transport_core::{shield, PeerState, RosterBinding, Settings, SettingsStore, Staged};
 use crate::vault_store::VaultStore;
 use serde::Serialize;
 use serde_json::json;
@@ -32,6 +32,22 @@ pub struct PeerView {
     pub state: PeerState,
     /// Did the last sync attempt reach it? `None` before the first attempt.
     pub reachable: Option<bool>,
+    /// The vault roster device this peer is bound to (`node` in the sealed meta), if any.
+    pub device_id: Option<String>,
+    /// Its key fingerprint as eight words (from the invite or the roster), to compare two screens.
+    pub fp_words: Vec<String>,
+}
+
+/// The first copy of the vault arriving on this (empty) device.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct BootView {
+    pub peer: String,
+    /// `waiting` (for the other person to approve), `receiving`, `done`, `failed` or `cancelled`.
+    pub phase: String,
+    pub have: u64,
+    pub total: u64,
+    pub error: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -67,6 +83,8 @@ pub struct StatusView {
     pub running: bool,
     pub device_name: String,
     pub node_id: Option<String>,
+    /// This device's key fingerprint (64 hex): what the roster stores as `node.fp`. Public.
+    pub node_fp: Option<String>,
     /// Eight words from the key fingerprint, to compare two screens.
     pub fingerprint: Vec<String>,
     /// `os-keystore` or `file-permissions`: how the seed is protected at rest. Never claims hardware.
@@ -81,6 +99,8 @@ pub struct StatusView {
     pub last_error: Option<String>,
     /// A peer's file is waiting for the vault window to merge it.
     pub staged: bool,
+    /// Set while this device fetches the first copy of the vault (and for a while after).
+    pub bootstrap: Option<BootView>,
 }
 
 #[derive(Default)]
@@ -89,6 +109,28 @@ struct Notes {
     last_error: Option<String>,
     reach: std::collections::HashMap<String, bool>,
     invite: Option<InviteView>,
+    boot: Option<BootView>,
+}
+
+/// Eight words for a fingerprint given as 64 hex characters.
+#[cfg(feature = "transferd")]
+fn fp_words(fp: &str) -> Vec<String> {
+    if fp.len() != 64 || !fp.is_ascii() {
+        return Vec::new();
+    }
+    let mut raw = [0u8; 32];
+    for (i, b) in raw.iter_mut().enumerate() {
+        match fp.get(2 * i..2 * i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            Some(v) => *b = v,
+            None => return Vec::new(),
+        }
+    }
+    pevv_transport::sas::fingerprint_words(&raw)
+}
+
+#[cfg(not(feature = "transferd"))]
+fn fp_words(_fp: &str) -> Vec<String> {
+    Vec::new()
 }
 
 fn now_ms() -> u64 {
@@ -107,6 +149,8 @@ pub struct Runtime {
     /// Serialises enable / disable.
     #[cfg(feature = "transferd")]
     gate: tokio::sync::Mutex<()>,
+    /// Stops the background fetch of the first copy of the vault.
+    boot_cancel: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
 }
 
 /// Create the runtime and, if the person had switched the transport on, start it in the background.
@@ -123,6 +167,7 @@ pub fn start(app: &AppHandle, data_dir: PathBuf, vault: Arc<VaultStore>) -> Arc<
         live: Mutex::new(None),
         #[cfg(feature = "transferd")]
         gate: tokio::sync::Mutex::new(()),
+        boot_cancel: Mutex::new(None),
     });
     #[cfg(feature = "transferd")]
     if rt.settings.get().enabled {
@@ -148,14 +193,24 @@ impl Runtime {
         let reach = self.notes.lock().map(|n| n.reach.clone()).unwrap_or_default();
         s.peers
             .iter()
-            .map(|p| PeerView { node_id: p.node_id.clone(), name: p.name.clone(), state: p.state, reachable: reach.get(&p.node_id).copied() })
+            .map(|p| PeerView {
+                node_id: p.node_id.clone(),
+                name: p.name.clone(),
+                state: p.state,
+                reachable: reach.get(&p.node_id).copied(),
+                device_id: Some(p.device_id.clone()).filter(|d| !d.is_empty()),
+                fp_words: fp_words(&p.fp),
+            })
             .collect()
     }
 
     pub fn view(&self) -> StatusView {
         let s = self.settings.get();
-        let (last_sync, last_error, invite) =
-            self.notes.lock().map(|n| (n.last_sync, n.last_error.clone(), n.invite.clone().filter(|i| i.expires_at > now_ms()))).unwrap_or((None, None, None));
+        let (last_sync, last_error, invite, bootstrap) = self
+            .notes
+            .lock()
+            .map(|n| (n.last_sync, n.last_error.clone(), n.invite.clone().filter(|i| i.expires_at > now_ms()), n.boot.clone()))
+            .unwrap_or((None, None, None, None));
         #[cfg_attr(not(feature = "transferd"), allow(unused_mut))]
         let mut v = StatusView {
             available: cfg!(feature = "transferd"),
@@ -168,12 +223,14 @@ impl Runtime {
             last_error,
             invite,
             staged: !self.staged.is_empty(),
+            bootstrap,
             ..Default::default()
         };
         #[cfg(feature = "transferd")]
         if let Some(t) = self.live_handle() {
             v.running = true;
             v.node_id = Some(t.node_id());
+            v.node_fp = Some(t.key_fingerprint_hex());
             v.fingerprint = t.fingerprint_words();
             v.seed_protection = Some(
                 match t.seed_protection() {
@@ -221,6 +278,10 @@ impl Runtime {
     }
     async fn sync_now(&self) -> Result<(), String> {
         Err(Self::NA.into())
+    }
+    /// Without the transport there is nothing to bind: only the saved peer list is kept in step.
+    async fn roster_sync(&self, _bindings: Vec<RosterBinding>, revoked: Vec<String>) -> Result<(), String> {
+        self.settings.apply_roster(&[], &[], &revoked).map(|_| ())
     }
 }
 
@@ -289,6 +350,20 @@ mod live {
             self.hold(remote.rev, remote_bytes);
             ForkOutcome { remote_adopted: false }
         }
+        /// First copy for a device that holds no vault: only while there is none, and only the
+        /// vault the peer named, at the revision it named.
+        fn accept_first(&self, vault: &str, rev: u64, bytes: &[u8]) -> bool {
+            self.file().is_none() && !vault.is_empty() && envelope(bytes).is_some_and(|(id, r)| id == vault && r == rev)
+        }
+        /// Held for the vault window (`adoptRemote`), never written here; the person then unlocks
+        /// with the master password as usual.
+        fn adopt_first(&self, vault: &str, rev: u64, bytes: Vec<u8>) -> ApplyOutcome {
+            if !self.accept_first(vault, rev, &bytes) {
+                return ApplyOutcome::Rejected;
+            }
+            self.hold(rev, bytes);
+            ApplyOutcome::Applied
+        }
     }
 
     impl Runtime {
@@ -356,6 +431,22 @@ mod live {
                             }
                             "peers"
                         }
+                        TransportEvent::Sync(pevv_transport::SyncEvent::BootProgress { have, total, .. }) => {
+                            if let Ok(mut n) = rt.notes.lock() {
+                                if let Some(b) = n.boot.as_mut().filter(|b| b.phase == "waiting" || b.phase == "receiving") {
+                                    b.phase = "receiving".into();
+                                    b.have = have;
+                                    b.total = total;
+                                    b.error = None;
+                                }
+                            }
+                            "bootstrap"
+                        }
+                        TransportEvent::Sync(pevv_transport::SyncEvent::Failed { reason, .. }) => {
+                            // Surfaced, never a panic: the panel shows the last failure.
+                            rt.note_error(Some(reason));
+                            "sync"
+                        }
                         TransportEvent::Sync(_) => "sync",
                     };
                     let _ = rt.app.emit(EVENT, json!({ "kind": kind }));
@@ -403,11 +494,108 @@ mod live {
 
         /// We scanned their invite, so we trust that node; the words are compared on both screens
         /// and the inviting device's person has the final say.
-        pub(super) async fn join(&self, invite: &str, name: Option<String>) -> Result<JoinView, String> {
+        pub(super) async fn join(self: &Arc<Self>, invite: &str, name: Option<String>) -> Result<JoinView, String> {
             let t = self.live_or_err()?;
             let info = t.invite_accept(invite.trim(), name.clone()).await.map_err(|e| e.to_string())?;
-            self.settings.approve_peer(&info.node_id, "")?;
+            self.settings.approve_peer_fp(&info.node_id, "", Some(&info.key_fingerprint))?;
+            // No vault on this device yet: ask the inviter for the first copy as soon as its person
+            // approves (the words above). Otherwise this device already holds the vault.
+            if matches!(self.vault.read(), Ok(None)) {
+                self.start_bootstrap(info.node_id.clone());
+            }
             Ok(JoinView { node_id: info.node_id, sas: info.sas })
+        }
+
+        /// Fetch the first copy of the vault from `peer` in the background, retrying until the
+        /// other side has approved, the deadline passes, or the person cancels. Failures are shown
+        /// in the status, never raised.
+        pub(super) fn start_bootstrap(self: &Arc<Self>, peer: String) {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            const WAIT: Duration = Duration::from_secs(10 * 60);
+            let cancel = Arc::new(AtomicBool::new(false));
+            if let Ok(mut c) = self.boot_cancel.lock() {
+                if let Some(old) = c.replace(cancel.clone()) {
+                    old.store(true, Ordering::SeqCst);
+                }
+            }
+            self.set_boot(&peer, "waiting", None);
+            let rt = self.clone();
+            tauri::async_runtime::spawn(async move {
+                let until = tokio::time::Instant::now() + WAIT;
+                let outcome = shield(async {
+                    loop {
+                        if cancel.load(Ordering::SeqCst) {
+                            return Ok("cancelled");
+                        }
+                        let Some(t) = rt.live_handle() else { return Err("not-running".to_string()) };
+                        match t.bootstrap_from(&peer).await {
+                            Ok(_) => return Ok("done"),
+                            Err(e) => {
+                                // Most often "not approved yet": keep asking until the deadline.
+                                rt.set_boot(&peer, "waiting", Some(e.to_string()));
+                            }
+                        }
+                        if tokio::time::Instant::now() >= until {
+                            return Err("timed out waiting for the other device".to_string());
+                        }
+                        tokio::time::sleep(Duration::from_secs(3)).await;
+                    }
+                })
+                .await;
+                match outcome {
+                    Ok(phase) => rt.set_boot(&peer, phase, None),
+                    Err(e) => rt.set_boot(&peer, "failed", Some(e)),
+                }
+            });
+        }
+
+        fn set_boot(&self, peer: &str, phase: &str, error: Option<String>) {
+            if let Ok(mut n) = self.notes.lock() {
+                let (have, total) = n.boot.as_ref().map_or((0, 0), |b| (b.have, b.total));
+                n.boot = Some(BootView { peer: peer.into(), phase: phase.into(), have, total, error });
+            }
+            let _ = self.app.emit(EVENT, json!({ "kind": "bootstrap" }));
+        }
+
+        pub(super) fn bootstrap_cancel(&self) {
+            if let Ok(mut c) = self.boot_cancel.lock() {
+                if let Some(flag) = c.take() {
+                    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+            let peer = self.notes.lock().ok().and_then(|n| n.boot.as_ref().map(|b| b.peer.clone()));
+            if let Some(p) = peer {
+                self.set_boot(&p, "cancelled", None);
+            }
+        }
+
+        /// Fold the vault roster into the peers (the window sends it after every vault write and
+        /// when the transport starts): bind each node to its roster device, allow them without a
+        /// new invite, and cut off the nodes of revoked devices at once.
+        pub(super) async fn roster_sync(&self, bindings: Vec<RosterBinding>, revoked: Vec<String>) -> Result<(), String> {
+            use pevv_transport::roster::{derive, RosterEntry};
+            let me = self.live_handle();
+            let self_node = me.as_ref().map(|t| t.node_id()).unwrap_or_default();
+            let entries: Vec<RosterEntry> =
+                bindings.iter().map(|b| RosterEntry { device: b.device.clone(), name: b.name.clone(), node_id: b.node_id.clone(), fp: b.fp.clone() }).collect();
+            let d = derive(&entries, &revoked, &self_node);
+            let keep: Vec<RosterBinding> =
+                bindings.into_iter().filter(|b| d.bindings.iter().any(|x| x.node_id.eq_ignore_ascii_case(&b.node_id) && x.device == b.device)).collect();
+            let out = self.settings.apply_roster(&keep, &d.revoked_nodes, &revoked)?;
+            if let Some(t) = me {
+                let rev = self.vault.read().ok().flatten().and_then(|text| envelope(text.as_bytes())).map_or(0, |e| e.1);
+                for n in &out.newly_revoked {
+                    t.revoke(n, rev).await.map_err(|e| e.to_string())?;
+                    if let Ok(mut notes) = self.notes.lock() {
+                        notes.reach.remove(n);
+                    }
+                }
+                t.set_allow(self.settings.approved()).await.map_err(|e| e.to_string())?;
+            }
+            if !out.newly_revoked.is_empty() || !out.bound.is_empty() {
+                let _ = self.app.emit(EVENT, json!({ "kind": "peers" }));
+            }
+            Ok(())
         }
 
         pub(super) async fn pair_confirm(&self, node: &str, approved: bool) -> Result<(), String> {
@@ -563,7 +751,8 @@ pub fn transport_status(rt: State<'_, Arc<Runtime>>) -> StatusView {
 #[tauri::command]
 pub async fn transport_enable(rt: State<'_, Arc<Runtime>>, enabled: bool, device_id: Option<String>, name: Option<String>) -> Result<StatusView, String> {
     let r = rt_arc(&rt);
-    r.enable(enabled, device_id, name).await.inspect_err(|e| r.note_error(Some(e.clone())))?;
+    let r2 = r.clone();
+    shield(async move { r2.enable(enabled, device_id, name).await }).await.inspect_err(|e| r.note_error(Some(e.clone())))?;
     Ok(r.view())
 }
 
@@ -572,14 +761,16 @@ pub async fn transport_enable(rt: State<'_, Arc<Runtime>>, enabled: bool, device
 pub async fn transport_set_addresses(rt: State<'_, Arc<Runtime>>, relays: Vec<String>, direct: Vec<String>) -> Result<StatusView, String> {
     let r = rt_arc(&rt);
     r.settings.set_addresses(&relays, &direct)?;
-    r.apply_addresses().await?;
+    let r2 = r.clone();
+    shield(async move { r2.apply_addresses().await }).await?;
     Ok(r.view())
 }
 
 /// A pairing invite (QR / text) valid for `ttl_secs` (0 = 3 minutes). At most one is outstanding.
 #[tauri::command]
 pub async fn transport_invite_create(rt: State<'_, Arc<Runtime>>, ttl_secs: Option<u64>) -> Result<InviteView, String> {
-    rt.invite_create(ttl_secs.unwrap_or(0)).await
+    let r = rt_arc(&rt);
+    shield(async move { r.invite_create(ttl_secs.unwrap_or(0)).await }).await
 }
 
 #[tauri::command]
@@ -591,35 +782,63 @@ pub fn transport_invite_cancel(rt: State<'_, Arc<Runtime>>) -> StatusView {
 /// Join the device that made `invite`. Returns the six words to compare with its screen.
 #[tauri::command]
 pub async fn transport_join(rt: State<'_, Arc<Runtime>>, invite: String, name: Option<String>) -> Result<JoinView, String> {
-    rt.join(&invite, name).await
+    let r = rt_arc(&rt);
+    shield(async move { r.join(&invite, name).await }).await
+}
+
+/// Stop fetching the first copy of the vault.
+#[tauri::command]
+pub fn transport_bootstrap_cancel(rt: State<'_, Arc<Runtime>>) -> StatusView {
+    #[cfg(feature = "transferd")]
+    rt.bootstrap_cancel();
+    rt.view()
+}
+
+/// The vault window tells the shell which roster devices carry a Transferd node (`node {id, fp}`) and
+/// which device ids are revoked. Peers are bound to their roster entries (no re-scan), allowed, and
+/// the nodes of revoked devices are cut off at once. Public ids and fingerprints only.
+#[tauri::command]
+pub async fn transport_roster_sync(rt: State<'_, Arc<Runtime>>, devices: Vec<RosterBinding>, revoked: Vec<String>) -> Result<StatusView, String> {
+    let r = rt_arc(&rt);
+    let r2 = r.clone();
+    shield(async move { r2.roster_sync(devices, revoked).await }).await?;
+    Ok(r.view())
 }
 
 /// The person compared the six words on the inviting device and decided.
 #[tauri::command]
 pub async fn transport_pair_confirm(rt: State<'_, Arc<Runtime>>, node_id: String, approved: bool) -> Result<StatusView, String> {
-    rt.pair_confirm(&node_id, approved).await?;
-    Ok(rt.view())
+    let r = rt_arc(&rt);
+    let r2 = r.clone();
+    shield(async move { r2.pair_confirm(&node_id, approved).await }).await?;
+    Ok(r.view())
 }
 
 /// Approve a waiting pairing request (the same as `transport_pair_confirm` with `approved: true`).
 #[tauri::command]
 pub async fn transport_peer_approve(rt: State<'_, Arc<Runtime>>, node_id: String) -> Result<StatusView, String> {
-    rt.pair_confirm(&node_id, true).await?;
-    Ok(rt.view())
+    let r = rt_arc(&rt);
+    let r2 = r.clone();
+    shield(async move { r2.pair_confirm(&node_id, true).await }).await?;
+    Ok(r.view())
 }
 
 /// Stop using a peer now. The vault window then rotates the vault key (`rotateKey`).
 #[tauri::command]
 pub async fn transport_peer_revoke(rt: State<'_, Arc<Runtime>>, node_id: String) -> Result<StatusView, String> {
-    rt.peer_revoke(&node_id).await?;
-    Ok(rt.view())
+    let r = rt_arc(&rt);
+    let r2 = r.clone();
+    shield(async move { r2.peer_revoke(&node_id).await }).await?;
+    Ok(r.view())
 }
 
 /// Reconcile with every approved peer now (after a local write, on a timer).
 #[tauri::command]
 pub async fn transport_sync_now(rt: State<'_, Arc<Runtime>>) -> Result<StatusView, String> {
-    rt.sync_now().await?;
-    Ok(rt.view())
+    let r = rt_arc(&rt);
+    let r2 = r.clone();
+    shield(async move { r2.sync_now().await }).await?;
+    Ok(r.view())
 }
 
 /// The sealed vault file a peer sent, once. The vault window merges it with `reconcileRemote`.

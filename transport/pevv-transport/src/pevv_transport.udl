@@ -27,6 +27,7 @@ enum FfiError {
     "Timeout",
     "Io",
     "Callback",
+    "Internal",
 };
 
 dictionary FfiConfig {

@@ -494,7 +494,7 @@ export const AUDIT_EVENTS = [
   'unlock', 'unlock-passkey', 'unlock-usb-key', 'unlock-recovery', 'lock', 'create', 'edit', 'delete', 'restore', 'reveal', 'copy', 'export', 'import', 'export-env', 'import-env',
   'password-change', 'passkey-add', 'passkey-remove', 'passkey-rename', 'totp-on', 'totp-off', 'grant', 'revoke', 'env-link', 'recovery-new', 'folder',
   'device-rename', 'device-revoke', 'usb-key-add', 'usb-key-remove', 'key-rotate', 'totp-recheck',
-  'autotype', 'cli-run', 'cli-env', 'passkey-provider',
+  'autotype', 'cli-run', 'cli-env', 'passkey-provider', 'export-csv',
 ] as const;
 export type AuditEvent = (typeof AUDIT_EVENTS)[number];
 export interface AuditRecord { at: number; ev: AuditEvent; item?: string; detail?: string }
@@ -509,4 +509,39 @@ export function appendAudit(log: AuditRecord[], rec: AuditRecord): AuditRecord[]
 export function auditCsv(log: AuditRecord[], titleOf: (id: string) => string): string {
   const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   return ['time,event,item,detail', ...log.map((r) => [new Date(r.at).toISOString(), r.ev, r.item ? titleOf(r.item) : '', r.detail ?? ''].map(esc).join(','))].join('\n') + '\n';
+}
+
+/* ───────────── plain CSV export ───────────── */
+
+/** Columns of the plain CSV export: the Bitwarden layout, so PEVV, Bitwarden and most importers read it back. */
+export const CSV_EXPORT_HEADER = 'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp';
+
+/** Item kinds without a login row: their fields go into the notes column as `Label: value` lines, in this order. */
+export const CSV_EXPORT_FIELDS: Record<string, readonly (readonly [keyof EntryData, string])[]> = {
+  env: [['name', 'Name'], ['value', 'Value'], ['env', 'Environment']],
+  apikey: [['service', 'Service'], ['key', 'Key']],
+  card: [['cardholder', 'Cardholder'], ['number', 'Number'], ['expiry', 'Expiry'], ['cvv', 'CVV'], ['pin', 'PIN']],
+  ssh: [['privateKey', 'Private key'], ['publicKey', 'Public key'], ['passphrase', 'Passphrase']],
+  identity: [['fullName', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['address', 'Address']],
+};
+
+function csvCell(v: string): string {
+  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+/**
+ * Unencrypted CSV of every item (secrets included). Logins fill the login columns; every other kind becomes a
+ * `note` row whose notes hold its fields. Passkeys PEVV keeps for other sites are left out (they are not passwords).
+ * Android has the same function; tests/shared/csv-export.json holds the vectors both run.
+ */
+export function exportCsv(entries: Entry[]): string {
+  const rows = entries.filter((e) => e.type !== 'passkey').map((e) => {
+    const login = e.type === 'login';
+    const lines = [e.notes ?? '', ...(CSV_EXPORT_FIELDS[e.type] ?? []).map(([k, label]) => (e[k] ? `${label}: ${String(e[k])}` : ''))].filter((l) => l !== '');
+    return [
+      e.folder ?? '', e.favorite ? '1' : '', login ? 'login' : 'note', e.title ?? '', lines.join('\n'), '', '0',
+      login ? e.site ?? '' : '', login ? e.username ?? '' : '', login ? e.password ?? '' : '', login ? e.totp ?? '' : '',
+    ].map(csvCell).join(',');
+  });
+  return [CSV_EXPORT_HEADER, ...rows].join('\n') + '\n';
 }

@@ -7,6 +7,7 @@
 import type { VaultFile } from '../model';
 import { validateFile } from '../vault';
 import { STORE } from './protocol';
+import { localDeviceId } from '../devices';
 
 /** Same key as `VAULT_KEY` in store.ts. Not imported: the store reads it at module load, so it must be seeded first. */
 export const PAGE_VAULT_KEY = 'lv-pevv-vault-v1';
@@ -45,6 +46,8 @@ async function readExt(): Promise<VaultFile | null> {
 
 /** Run before the PEVV store module loads. */
 export async function seedPage(): Promise<void> {
+  // The worker needs this browser's roster id to read the revoked-devices list and to bind the authenticator record.
+  try { await chrome.storage.local.set({ [STORE.deviceId]: localDeviceId() }); } catch { /* the worker then cannot check; it fails closed for trust */ }
   let page: VaultFile | null = null;
   try { page = parseFile(localStorage.getItem(PAGE_VAULT_KEY)); } catch { /* blocked storage */ }
   const ext = await readExt();

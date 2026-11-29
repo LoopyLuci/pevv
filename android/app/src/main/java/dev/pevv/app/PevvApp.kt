@@ -31,6 +31,7 @@ class PevvApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        dev.pevv.app.sync.SyncConfig.load(this)
         prefs = AppPrefs(this)
         vault = VaultController(this, prefs, scope)
         supabase = Supabase(this)

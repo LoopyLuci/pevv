@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenu
@@ -91,13 +92,24 @@ fun fieldLabel(f: FieldSpec): String = stringResource(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ItemListScreen(onOpen: (String) -> Unit, onNew: (String) -> Unit, onSettings: () -> Unit, onGenerator: () -> Unit) {
+fun ItemListScreen(
+    onOpen: (String) -> Unit, onNew: (String) -> Unit, onSettings: () -> Unit, onGenerator: () -> Unit,
+    onHealth: () -> Unit = {}, onActivity: () -> Unit = {}, onFolders: () -> Unit = {},
+) {
     val ctl = LocalContext.current.pevv.vault
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf<String?>(null) }
     var favOnly by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    val shown = ctl.entries.filter { it.isListable && (filter == null || it.type == filter) && (!favOnly || it.favorite) && EntryKinds.matchesQuery(it, query) }
+    var more by remember { mutableStateOf(false) }
+    // null = every folder, "" = items in no folder, otherwise one folder
+    var folder by remember { mutableStateOf<String?>(null) }
+    val folders = folderNames(ctl)
+    val folderFilter = if (folder != null && folder != "" && folder !in folders) null else folder
+    val shown = ctl.entries.filter {
+        it.isListable && (filter == null || it.type == filter) && (!favOnly || it.favorite) && EntryKinds.matchesQuery(it, query) &&
+            (folderFilter == null || (it.folder ?: "") == folderFilter)
+    }
         .sortedWith(compareByDescending<Entry> { it.favorite }.thenBy { it.title.lowercase() })
     val reuse = remember(ctl.entries) { EntryKinds.reuseGroups(ctl.entries) }
 
@@ -107,6 +119,14 @@ fun ItemListScreen(onOpen: (String) -> Unit, onNew: (String) -> Unit, onSettings
                 TextButton(onClick = onGenerator) { Text(stringResource(R.string.generator)) }
                 IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings)) }
                 TextButton(onClick = { ctl.lock() }) { Text(stringResource(R.string.lock_now)) }
+                Box {
+                    IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.health_open)) }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.health_open)) }, onClick = { more = false; onHealth() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.activity_open)) }, onClick = { more = false; onActivity() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.folders_manage)) }, onClick = { more = false; onFolders() })
+                    }
+                }
             })
         },
         floatingActionButton = {
@@ -124,6 +144,13 @@ fun ItemListScreen(onOpen: (String) -> Unit, onNew: (String) -> Unit, onSettings
                 item { FilterChip(selected = filter == null && !favOnly, onClick = { filter = null; favOnly = false }, label = { Text(stringResource(R.string.all)) }) }
                 item { FilterChip(selected = favOnly, onClick = { favOnly = !favOnly }, label = { Text(stringResource(R.string.favorites)) }) }
                 items(ENTRY_TYPES.filter { it != "passkey" }) { t -> FilterChip(selected = filter == t, onClick = { filter = if (filter == t) null else t }, label = { Text(typeLabel(t)) }) }
+            }
+            if (folders.isNotEmpty() || ctl.entries.any { !it.folder.isNullOrEmpty() }) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    item { FilterChip(selected = folderFilter == null, onClick = { folder = null }, label = { Text(stringResource(R.string.folders_manage)) }) }
+                    item { FilterChip(selected = folderFilter == "", onClick = { folder = if (folderFilter == "") null else "" }, label = { Text(stringResource(R.string.folder_none)) }) }
+                    items(folders) { n -> FilterChip(selected = folderFilter == n, onClick = { folder = if (folderFilter == n) null else n }, label = { Text("$n (${ctl.entries.count { it.folder == n && it.isListable }})") }) }
+                }
             }
             if (ctl.warnings.isNotEmpty()) InfoCard(stringResource(R.string.warnings_found, ctl.warnings.size), warn = true)
             if (shown.isEmpty()) {
@@ -173,7 +200,7 @@ fun ItemDetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
             for (f in EntryKinds.fields[e.type] ?: emptyList()) {
                 val v = e.s(f.key) ?: continue
                 if (v.isEmpty()) continue
-                FieldRow(fieldLabel(f), v, f.secret)
+                FieldRow(fieldLabel(f), v, f.secret, e.id)
             }
             if (e.type == "login" && !e.s("totp").isNullOrEmpty()) TotpRow(e.s("totp")!!)
             if (!e.notes.isNullOrEmpty() && e.type != "passkey") FieldRow(stringResource(R.string.f_notes), e.notes!!, false)
@@ -198,7 +225,7 @@ fun ItemDetailScreen(id: String, onBack: () -> Unit, onEdit: () -> Unit) {
 }
 
 @Composable
-fun FieldRow(label: String, value: String, secret: Boolean) {
+fun FieldRow(label: String, value: String, secret: Boolean, itemId: String? = null) {
     val ctx = LocalContext.current
     val ctl = ctx.pevv.vault
     var shown by remember { mutableStateOf(false) }
@@ -211,14 +238,14 @@ fun FieldRow(label: String, value: String, secret: Boolean) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(shownText, Modifier.weight(1f).semantics { if (secret && !shown) contentDescription = "$label, hidden" }, style = MaterialTheme.typography.bodyLarge)
-            if (secret) TextButton(onClick = { if (shown) shown = false else if (ctl.canReveal()) shown = true else ask = true }) { Text(stringResource(if (shown) R.string.hide else R.string.show)) }
-            TextButton(onClick = { copySecret(ctx, label, value) }, modifier = Modifier.semantics { contentDescription = "${ctx.getString(R.string.copy)} $label" }) { Text(stringResource(R.string.copy)) }
+            if (secret) TextButton(onClick = { if (shown) shown = false else if (ctl.canReveal()) { shown = true; ctl.audit("reveal", itemId) } else ask = true }) { Text(stringResource(if (shown) R.string.hide else R.string.show)) }
+            TextButton(onClick = { copySecret(ctx, label, value); ctl.audit("copy", itemId) }, modifier = Modifier.semantics { contentDescription = "${ctx.getString(R.string.copy)} $label" }) { Text(stringResource(R.string.copy)) }
         }
     }
     if (ask) androidx.compose.material3.AlertDialog(
         onDismissRequest = { ask = false }, title = { Text(stringResource(R.string.reauth_title)) },
         text = { Column { Text(stringResource(R.string.reauth_body)); SecretField(pw, { pw = it }, stringResource(R.string.master_password)); op.error?.let { Text(errorText(it), color = MaterialTheme.colorScheme.error) } } },
-        confirmButton = { TextButton(onClick = { run { if (ctl.reauth(pw)) { shown = true; ask = false; pw = "" } else throw dev.pevv.app.core.DecryptError() } }) { Text(stringResource(R.string.show)) } },
+        confirmButton = { TextButton(onClick = { run { if (ctl.reauth(pw)) { shown = true; ask = false; pw = ""; ctl.audit("reveal", itemId) } else throw dev.pevv.app.core.DecryptError() } }) { Text(stringResource(R.string.show)) } },
         dismissButton = { TextButton(onClick = { ask = false; pw = "" }) { Text(stringResource(R.string.cancel)) } },
     )
 }
@@ -302,6 +329,7 @@ fun ItemEditScreen(id: String?, type: String, onDone: (String?) -> Unit, onBack:
             }
             OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.f_notes)) }, minLines = 3, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(folder, { folder = it }, label = { Text(stringResource(R.string.folder)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            FolderChips(folderNames(ctl), folder.trim()) { folder = it }
             OutlinedTextField(tags, { tags = it }, label = { Text(stringResource(R.string.tags_hint)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) { Switch(fav, { fav = it }); Text(stringResource(R.string.favorite), Modifier.padding(start = 8.dp)) }
             if (op.busy) Busy()

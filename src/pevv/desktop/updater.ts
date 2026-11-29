@@ -5,7 +5,8 @@
  * state for the prompt. What happens after a check depends on the mode chosen in Settings > Updates:
  * manual (default) asks first; download fetches in the background and asks "Restart to update"; install
  * downloads and installs by itself, but only while the vault is locked (never over an unlocked vault or a
- * half-finished setup). The shell verifies the signature in every mode.
+ * half-finished setup). The shell verifies the signature in every mode. In the silent mode the webview also
+ * tells the shell (`update_set_quit_install`) so a downloaded update is installed as the app quits.
  */
 import { create } from 'zustand';
 import { usePevv } from '../store';
@@ -143,6 +144,18 @@ export function startUpdater(ipc: UpdateIpc, enabled: () => boolean = () => useP
   const tick = () => { if (enabled()) void checkForUpdate(ipc, false, ctx); };
   tick();
   const timer = setInterval(tick, every);
-  const unsub = usePevv.subscribe((s, prev) => { if (s.status !== prev.status) void installWhenSafe(ipc, ctx); });
+  // Tell the shell whether a verified download may be installed as the app quits (silent mode only).
+  let sent: boolean | null = null;
+  const syncQuit = () => {
+    const on = enabled() && ctx.mode() === 'install';
+    if (on === sent) return;
+    sent = on;
+    ipc.invoke('update_set_quit_install', { on }).catch(() => { sent = null; });
+  };
+  syncQuit();
+  const unsub = usePevv.subscribe((s, prev) => {
+    if (s.status !== prev.status) void installWhenSafe(ipc, ctx);
+    if (s.prefs !== prev.prefs) syncQuit();
+  });
   return () => { clearInterval(timer); unsub(); };
 }

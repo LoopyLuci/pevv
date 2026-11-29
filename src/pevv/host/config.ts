@@ -17,7 +17,49 @@ export const SYNC_ANON_KEY = clean(env.VITE_PEVV_SYNC_ANON_KEY);
  */
 export const PUBLIC_URL = clean(env.VITE_PEVV_PUBLIC_URL);
 
-/** True when both sync values are present. */
+const RUNTIME_KEY = 'pevv-sync-server';
+
+/**
+ * Check a sync server address typed by the user: https only, no credentials, no query. Returns the origin plus any path,
+ * without a trailing slash, or null when it is not acceptable.
+ */
+export function validateSyncUrl(raw: string): string | null {
+  let u: URL;
+  try { u = new URL(raw.trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || !u.hostname || u.username || u.password || u.search || u.hash) return null;
+  return `${u.origin}${u.pathname}`.replace(/\/+$/, '');
+}
+
+/** The server the user entered in Settings (this device only), or null. Never throws. */
+export function runtimeSync(): { url: string; key: string } | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(RUNTIME_KEY);
+    if (!raw) return null;
+    const o = JSON.parse(raw) as { url?: unknown; key?: unknown };
+    const url = typeof o.url === 'string' ? validateSyncUrl(o.url) : null;
+    const key = typeof o.key === 'string' ? o.key.trim() : '';
+    return url && key ? { url, key } : null;
+  } catch { return null; }
+}
+
+/** Save the user's own server (the anon key is public by design; it is kept next to the URL on this device). Throws 'sync-url-invalid' / 'sync-key-invalid'. */
+export function setRuntimeSync(url: string, key: string): void {
+  const u = validateSyncUrl(url);
+  if (!u) throw new Error('sync-url-invalid');
+  const k = key.trim();
+  if (!k || /\s/.test(k)) throw new Error('sync-key-invalid');
+  globalThis.localStorage.setItem(RUNTIME_KEY, JSON.stringify({ url: u, key: k }));
+}
+
+export function clearRuntimeSync(): void {
+  try { globalThis.localStorage?.removeItem(RUNTIME_KEY); } catch { /* ignore */ }
+}
+
+/** The sync server in use: the one entered in Settings wins over the one baked into the build. */
+export function syncUrl(): string { return runtimeSync()?.url ?? SYNC_URL; }
+export function syncAnonKey(): string { return runtimeSync()?.key ?? SYNC_ANON_KEY; }
+
+/** True when both sync values are present (from the build or from Settings). */
 export function syncConfigured(): boolean {
-  return !!SYNC_URL && !!SYNC_ANON_KEY;
+  return !!syncUrl() && !!syncAnonKey();
 }

@@ -16,6 +16,8 @@ import type { VaultFile } from '../model';
 import { validateFile } from '../vault';
 import type { LimiterState } from '../totp';
 import { ExtVault, TICKET_MS } from './core';
+import { recordTrust, setTrustEnv, trustHolds } from '../trust';
+import { extTrustEnv, readDeviceId } from './trustEnv';
 import { AppLink, LinkError, type LinkSecret } from './link';
 import {
   type AppState, type ContentRequest, type ExtSettings, type LinkView, type LoginRef, type PopupRequest, type PopupState, type Redeemed, type Reply,
@@ -93,7 +95,12 @@ async function linkView(): Promise<{ view: LinkView; unlocked: boolean }> {
   return { view, unlocked };
 }
 
+setTrustEnv(extTrustEnv);
+
 const vault = new ExtVault({
+  trust: { holds: trustHolds, record: recordTrust },
+  deviceId: readDeviceId,
+  dropVault: () => chrome.storage.local.remove(STORE.vault),
   readVault: async () => parseVault((await chrome.storage.local.get(STORE.vault))[STORE.vault]),
   writeVault: async (f) => { await chrome.storage.local.set({ [STORE.vault]: JSON.stringify(f) }); },
   loadLimiter: async (k) => {
@@ -177,9 +184,9 @@ async function popupState(tabId: number | null, url: string | null): Promise<Pop
   const base = { settings, origin, autofillHere: !!origin && settings.autofillOrigins.includes(origin), link: view };
   if (view.mode === 'app') {
     // The app owns the vault: this browser's copy is not consulted, and no offer is kept here.
-    return { ...base, status: unlocked ? 'unlocked' : 'locked', blocked: null, error: view.error, lockAt: null, matches: unlocked && origin ? await appMatches(origin) : [], offer: null };
+    return { ...base, status: unlocked ? 'unlocked' : 'locked', pending: { totp: false, usbKey: false }, blocked: null, error: view.error, lockAt: null, matches: unlocked && origin ? await appMatches(origin) : [], offer: null };
   }
-  return { ...base, status: vault.status, blocked: vault.blocked, error: vault.error, lockAt: vault.lockAt, matches: vault.matches(origin), offer: vault.offerFor(tabId) };
+  return { ...base, status: vault.status, pending: vault.pending, blocked: vault.blocked, error: vault.error, lockAt: vault.lockAt, matches: vault.matches(origin), offer: vault.offerFor(tabId) };
 }
 
 const linkSnapshot = async (): Promise<LinkView> => (await linkView()).view;
@@ -189,6 +196,8 @@ async function onPopup(m: PopupRequest): Promise<unknown> {
     case 'state': return popupState(m.tabId, m.url);
     case 'unlock': return vault.unlock(m.password);
     case 'totp': return vault.verifyCode(m.code);
+    case 'unlock-keyfile': return vault.unlockKeyFile(m.text);
+    case 'keyfile': return vault.verifyKeyFile(m.text);
     case 'lock':
       if (await linkedMode()) { await link.request('lock').catch(() => undefined); return 'locked'; }
       vault.lock(); return vault.status;

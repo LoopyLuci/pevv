@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-transport-roster-sync"
+description = "Enables the transport_roster_sync command without any pre-configured scope."
+commands.allow = ["transport_roster_sync"]
+
+[[permission]]
+identifier = "deny-transport-roster-sync"
+description = "Denies the transport_roster_sync command without any pre-configured scope."
+commands.deny = ["transport_roster_sync"]

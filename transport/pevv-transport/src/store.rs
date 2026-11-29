@@ -47,6 +47,18 @@ pub trait VaultStore: Send + Sync {
     /// Equal revision, different hash (T3). Keep **both** copies (the loser to the device's
     /// local backup), make the deterministic winner current, and tell the user.
     fn resolve_fork(&self, remote: Head, remote_bytes: Vec<u8>) -> ForkOutcome;
+    /// Bootstrap of an empty device: may the first copy of vault `vault` at `rev` be taken? Only
+    /// ever asked while [`VaultStore::vault_id`] is empty. The default refuses, so a host that has
+    /// not opted in never receives a first copy.
+    fn accept_first(&self, _vault: &str, _rev: u64, _bytes: &[u8]) -> bool {
+        false
+    }
+    /// Bootstrap of an empty device: take the first copy (already checked with
+    /// [`VaultStore::accept_first`], and its SHA-256 matched what the sender announced). The host
+    /// stores or stages the ciphertext; it is never opened here.
+    fn adopt_first(&self, _vault: &str, _rev: u64, _bytes: Vec<u8>) -> ApplyOutcome {
+        ApplyOutcome::Rejected
+    }
 }
 
 type Validator = Box<dyn Fn(u64, &[u8]) -> bool + Send + Sync>;
@@ -63,7 +75,7 @@ struct MemInner {
 /// In-memory store: the reference implementation and the test double (it is a real store, not
 /// a mock of the engine).
 pub struct MemoryStore {
-    vault: String,
+    vault: Mutex<String>,
     device: String,
     inner: Mutex<MemInner>,
 }
@@ -72,7 +84,7 @@ impl MemoryStore {
     /// An empty store for `vault`, as device `device`.
     pub fn new(vault: &str, device: &str) -> Self {
         Self {
-            vault: vault.into(),
+            vault: Mutex::new(vault.into()),
             device: device.into(),
             inner: Mutex::new(MemInner::default()),
         }
@@ -98,7 +110,7 @@ impl MemoryStore {
 
 impl VaultStore for MemoryStore {
     fn vault_id(&self) -> String {
-        self.vault.clone()
+        self.vault.lock().clone()
     }
     fn device_id(&self) -> String {
         self.device.clone()
@@ -122,6 +134,21 @@ impl VaultStore for MemoryStore {
         if g.rev != base {
             return ApplyOutcome::Stale { rev: g.rev };
         }
+        g.rev = rev;
+        g.bytes = Some(bytes);
+        ApplyOutcome::Applied
+    }
+    fn accept_first(&self, _vault: &str, rev: u64, bytes: &[u8]) -> bool {
+        let g = self.inner.lock();
+        g.accept.as_ref().is_none_or(|f| f(rev, bytes))
+    }
+    fn adopt_first(&self, vault: &str, rev: u64, bytes: Vec<u8>) -> ApplyOutcome {
+        let mut vid = self.vault.lock();
+        let mut g = self.inner.lock();
+        if !vid.is_empty() || g.bytes.is_some() {
+            return ApplyOutcome::Rejected;
+        }
+        *vid = vault.to_string();
         g.rev = rev;
         g.bytes = Some(bytes);
         ApplyOutcome::Applied

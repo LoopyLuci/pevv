@@ -4,14 +4,16 @@ import { usePT } from '../i18n';
 import { DEFAULT_GEN, DEFAULT_PHRASE, type GenOpts, type PhraseOpts, generatePassphrase, generatePassword, generatorEntropy, phraseEntropy } from '../gen';
 import { reuseGroups } from '../model';
 import { auditCsv, watchtower } from '../extra';
+import { THEME_CHOICES, useThemeStore } from '../host/theme';
 import { syncEnabled } from '../host/cloud';
+import { SyncServerBox } from './SyncServer';
 import { SyncAccountBox } from './SyncAccount';
 import { SyncStatusPanel } from './SyncStatus';
 import { otpauthUri, type TotpConfig } from '../totp';
 import { RECHECK_OPTIONS, asRecheck, type Recheck } from '../trust';
 import {
   addPasskey, clearAudit, importCsvText, linkProgramEnv, renamePasskey, changeMasterPassword, confirmTotpEnrollment, destroyVault, disableTotp, exportVault, importVault, lock, newRecoveryCodes, newRecoveryKit,
-  removePasskey, renameThisDevice, revokeAndRotate, revokeDevice, revokeGrant, setPrefs, setRequirePasskey, setSecondFactorRecheck, startTotpEnrollment, usePevv,
+  exportPlainCsv, removePasskey, renameThisDevice, revokeAndRotate, revokeDevice, revokeGrant, setPrefs, setRequirePasskey, setSecondFactorRecheck, startTotpEnrollment, usePevv,
 } from '../store';
 import { recoveryStatus, peekExport } from '../vault';
 import { localDeviceId } from '../devices';
@@ -454,6 +456,7 @@ export function SettingsView() {
       {inDesktopApp() && <UpdateSection />}
       <TotpSection />
       <RecoverySection />
+      <ThemeSection />
       <Section title={t('behavior')} testId="pevv-behavior">
         <label className={label}>{t('autoLock')}{sel(prefs.autoLockMin, [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [60, '60 min'], [0, t('onlyOnHide')]], (v) => setPrefs({ autoLockMin: v }), 'pevv-autolock')}</label>
         <label className="flex items-center gap-2 text-xs text-ink-secondary"><input type="checkbox" checked={prefs.lockOnHide} onChange={(e) => setPrefs({ lockOnHide: e.target.checked })} data-testid="pevv-lockonhide" /> {t('lockOnHide')}</label>
@@ -463,6 +466,7 @@ export function SettingsView() {
           <input type="checkbox" checked={prefs.sync} disabled={!syncEnabled()} onChange={(e) => setPrefs({ sync: e.target.checked })} data-testid="pevv-sync" className="mt-0.5" />
           <span>{t('syncVault')}<br /><span className="text-[0.62rem] text-ink-muted">{syncEnabled() ? t('syncHint') : t('syncOff')}</span></span>
         </label>
+        <SyncServerBox />
         {syncEnabled() && <SyncAccountBox />}
         {syncEnabled() && <SyncStatusPanel />}
       </Section>
@@ -502,6 +506,7 @@ export function SettingsView() {
             try { const r = await importCsvText(await readFileText(f)); setMsg(t('importedCsv', { n: r.added, src: r.source, skip: r.skipped })); } catch { /* shown */ }
           }} />
         </div>
+        <CsvExportBox onDone={setMsg} />
         <div className="flex flex-col gap-1 border-t border-space-border/60 pt-2">
           <p className="text-xs text-red-200">{t('deleteVaultHint')}</p>
           <div className="flex flex-wrap gap-2">
@@ -513,6 +518,61 @@ export function SettingsView() {
       {msg && <p className="text-xs text-accent-green" role="status">{msg}</p>}
       <ErrorLine />
       <button type="button" className={btn} onClick={() => lock('manual')}>🔒 {t('lockNow')}</button>
+    </div>
+  );
+}
+
+function ThemeSection() {
+  const { t } = usePT();
+  const theme = useThemeStore((s) => s.theme);
+  const setTheme = useThemeStore((s) => s.setTheme);
+  const name = { system: t('themeSystem'), light: t('themeLight'), dark: t('themeDark') };
+  return (
+    <Section title={t('themeTitle')} testId="pevv-theme">
+      <p className="text-xs text-ink-secondary">{t('themeHint')}</p>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('themeTitle')}>
+        {THEME_CHOICES.map((c) => (
+          <button key={c} type="button" role="radio" aria-checked={theme === c} className={theme === c ? btnPrimary : btn} data-testid={`pevv-theme-${c}`} onClick={() => setTheme(c)}>{name[c]}</button>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+/** Plain CSV of every item: an explicit warning, a checkbox and the master password typed again, every time. */
+function CsvExportBox({ onDone }: { onDone: (m: string) => void }) {
+  const { t } = usePT();
+  const busy = usePevv((s) => s.busy);
+  const [open, setOpen] = useState(false);
+  const [sure, setSure] = useState(false);
+  const [pw, setPw] = useState('');
+  return (
+    <div className="flex flex-col gap-1 border-t border-space-border/60 pt-2" data-testid="pevv-csv-export">
+      <p className="text-xs text-cyan-50">{t('csvExportTitle')}</p>
+      {!open ? (
+        <button type="button" className={btnDanger} data-testid="pevv-csv-export-open" onClick={() => setOpen(true)}>{t('csvExportOpen')}</button>
+      ) : (
+        <form
+          className="flex flex-col gap-2 rounded-md border border-red-400/50 bg-red-500/10 p-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void exportPlainCsv(pw).then((txt) => {
+              download(`pevv-plain-${new Date().toISOString().slice(0, 10)}.csv`, txt, 'text/csv');
+              setPw(''); setSure(false); setOpen(false);
+              onDone(t('csvExported'));
+            }, () => undefined);
+          }}
+        >
+          <p className="text-xs font-semibold text-red-200" role="alert">{t('csvExportWarn')}</p>
+          <label className="flex items-start gap-2 text-xs text-ink-secondary"><input type="checkbox" className="mt-0.5" checked={sure} onChange={(e) => setSure(e.target.checked)} data-testid="pevv-csv-export-sure" /> {t('csvExportSure')}</label>
+          <input type="password" autoComplete="current-password" className={`${input} max-w-xs`} value={pw} onChange={(e) => setPw(e.target.value)} placeholder={t('masterPassword')} aria-label={t('masterPassword')} data-testid="pevv-csv-export-pass" />
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className={btnDanger} disabled={busy || !sure || !pw} data-testid="pevv-csv-export-go">{t('csvExportGo')}</button>
+            <button type="button" className={btn} onClick={() => { setOpen(false); setPw(''); setSure(false); }}>{t('cancel')}</button>
+          </div>
+          <ErrorLine />
+        </form>
+      )}
     </div>
   );
 }

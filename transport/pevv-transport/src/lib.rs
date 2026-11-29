@@ -12,14 +12,29 @@
 //!   default relay.
 //! * `ffi` (feature `ffi`): UniFFI bindings for Android.
 
+// A task that fails must end as an `Err` and a status line, not as a panic: with
+// `panic = "abort"` (the release profiles) nothing could catch one (see `guard`).
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented
+    )
+)]
 // The UniFFI scaffolding is generated code with a doc comment followed by a blank line.
 #![cfg_attr(feature = "ffi", allow(clippy::empty_line_after_doc_comments))]
 
+pub mod boot;
 pub mod config;
 pub mod engine;
 pub mod error;
+pub mod guard;
 pub mod policy;
 pub mod psp;
+pub mod roster;
 pub mod sas;
 pub mod seal;
 pub mod store;
@@ -32,6 +47,7 @@ pub mod transport;
 #[cfg(feature = "ffi")]
 pub mod ffi;
 
+pub use boot::BootGate;
 pub use config::TransportConfig;
 pub use engine::{Engine, Report, SyncEvent};
 pub use error::{Error, Result};

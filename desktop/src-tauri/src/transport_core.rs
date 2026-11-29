@@ -37,6 +37,12 @@ pub struct PeerRec {
     pub state: PeerState,
     /// Unix milliseconds of the decision.
     pub at: u64,
+    /// The vault roster device this node is bound to (`node` in the sealed meta), or empty.
+    #[serde(default)]
+    pub device_id: String,
+    /// The key fingerprint (64 hex) the invite or the roster named for this node, or empty.
+    #[serde(default)]
+    pub fp: String,
 }
 
 /// What survives a restart. Off by default; no relay by default.
@@ -92,6 +98,43 @@ fn clean_list(list: &[String], max: usize) -> Result<Vec<String>, String> {
         }
     }
     Ok(out)
+}
+
+/// A roster device bound to a Transferd node (`node {id, fp}` in the sealed vault meta).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RosterBinding {
+    pub device: String,
+    #[serde(default)]
+    pub name: String,
+    pub node_id: String,
+    pub fp: String,
+}
+
+/// What folding the roster in changed.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct RosterOutcome {
+    /// Nodes now bound to a roster device.
+    pub bound: Vec<String>,
+    /// Nodes that were approved and have just been revoked because their roster device was.
+    pub newly_revoked: Vec<String>,
+    /// Nodes whose roster fingerprint disagrees with the one the invite named: left unbound.
+    pub mismatched: Vec<String>,
+}
+
+/// Run `fut` so that a panic inside it comes back as an error string instead of unwinding into the
+/// shell. Effective in unwinding builds; with `panic = "abort"` the protection is that the code
+/// has no panicking paths (see the `pevv-transport` crate, `guard`).
+pub async fn shield<T>(fut: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
+    use std::pin::pin;
+    use std::task::Poll;
+    let mut fut = pin!(fut);
+    std::future::poll_fn(move |cx| match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fut.as_mut().poll(cx))) {
+        Ok(Poll::Pending) => Poll::Pending,
+        Ok(Poll::Ready(r)) => Poll::Ready(r),
+        Err(_) => Poll::Ready(Err("internal-error".to_string())),
+    })
+    .await
 }
 
 pub struct SettingsStore {
@@ -151,9 +194,16 @@ impl SettingsStore {
 
     /// Record an approved peer (or approve a revoked one again, after a new pairing).
     pub fn approve_peer(&self, node_id: &str, name: &str) -> Result<(), String> {
+        self.approve_peer_fp(node_id, name, None)
+    }
+
+    /// Like [`Self::approve_peer`], and remember the key fingerprint the invite named (the roster
+    /// binding of this node must later agree with it).
+    pub fn approve_peer_fp(&self, node_id: &str, name: &str, fp: Option<&str>) -> Result<(), String> {
         if !valid_node_id(node_id) {
             return Err("bad-node-id".into());
         }
+        let fp = fp.map(str::to_ascii_lowercase).filter(|f| valid_node_id(f)).unwrap_or_default();
         let name = clean_name(name);
         self.update(|s| {
             match s.peers.iter_mut().find(|p| p.node_id == node_id) {
@@ -162,16 +212,89 @@ impl SettingsStore {
                     if !name.is_empty() {
                         p.name = name;
                     }
+                    if !fp.is_empty() {
+                        p.fp = fp;
+                    }
                     p.at = now_ms();
                 }
                 None => {
                     if s.peers.len() >= MAX_PEERS {
                         return Err("too-many".into());
                     }
-                    s.peers.push(PeerRec { node_id: node_id.into(), name, state: PeerState::Approved, at: now_ms() });
+                    s.peers.push(PeerRec { node_id: node_id.into(), name, state: PeerState::Approved, at: now_ms(), device_id: String::new(), fp });
                 }
             }
             Ok(())
+        })
+    }
+
+    /// Fold the vault roster into the peer list (docs/TRANSPORT.md 4.2, 5.3). `bindings` are the
+    /// roster devices that carry a `node` and are not revoked; `revoked_nodes` the nodes of revoked
+    /// ones; `revoked_devices` every revoked roster id (a revoked device is gone from the roster, so
+    /// the binding remembered here is what finds its peer). Never un-revokes a peer and never
+    /// rebinds a node to a fingerprint other than the one already known for it.
+    pub fn apply_roster(&self, bindings: &[RosterBinding], revoked_nodes: &[String], revoked_devices: &[String]) -> Result<RosterOutcome, String> {
+        self.update(|s| {
+            let mut out = RosterOutcome::default();
+            for b in bindings {
+                let node = b.node_id.to_ascii_lowercase();
+                let fp = b.fp.to_ascii_lowercase();
+                if !valid_node_id(&node) || !valid_node_id(&fp) {
+                    continue;
+                }
+                match s.peers.iter_mut().find(|p| p.node_id == node) {
+                    Some(p) if p.state == PeerState::Revoked => {}
+                    Some(p) => {
+                        if !p.fp.is_empty() && p.fp != fp {
+                            out.mismatched.push(node);
+                            continue;
+                        }
+                        p.fp = fp;
+                        p.device_id = b.device.chars().take(64).collect();
+                        if p.name.is_empty() {
+                            p.name = clean_name(&b.name);
+                        }
+                        out.bound.push(node);
+                    }
+                    None => {
+                        if s.peers.len() >= MAX_PEERS {
+                            return Err("too-many".into());
+                        }
+                        s.peers.push(PeerRec {
+                            node_id: node.clone(),
+                            name: clean_name(&b.name),
+                            state: PeerState::Approved,
+                            at: now_ms(),
+                            device_id: b.device.chars().take(64).collect(),
+                            fp,
+                        });
+                        out.bound.push(node);
+                    }
+                }
+            }
+            for p in s.peers.iter_mut() {
+                let cut =
+                    revoked_nodes.iter().any(|n| n.eq_ignore_ascii_case(&p.node_id)) || (!p.device_id.is_empty() && revoked_devices.contains(&p.device_id));
+                if cut && p.state == PeerState::Approved {
+                    p.state = PeerState::Revoked;
+                    p.at = now_ms();
+                    out.newly_revoked.push(p.node_id.clone());
+                }
+            }
+            for n in revoked_nodes {
+                let n = n.to_ascii_lowercase();
+                if valid_node_id(&n) && !s.peers.iter().any(|p| p.node_id == n) {
+                    s.peers.push(PeerRec {
+                        node_id: n,
+                        name: String::new(),
+                        state: PeerState::Revoked,
+                        at: now_ms(),
+                        device_id: String::new(),
+                        fp: String::new(),
+                    });
+                }
+            }
+            Ok(out)
         })
     }
 
@@ -186,7 +309,14 @@ impl SettingsStore {
                     p.state = PeerState::Revoked;
                     p.at = now_ms();
                 }
-                None => s.peers.push(PeerRec { node_id: node_id.into(), name: String::new(), state: PeerState::Revoked, at: now_ms() }),
+                None => s.peers.push(PeerRec {
+                    node_id: node_id.into(),
+                    name: String::new(),
+                    state: PeerState::Revoked,
+                    at: now_ms(),
+                    device_id: String::new(),
+                    fp: String::new(),
+                }),
             }
             Ok(())
         })
@@ -359,6 +489,78 @@ mod tests {
         assert!(st.put(4, &vault("v", 4)));
         assert!(st.take().unwrap().contains(r#""rev":4"#));
         assert!(st.take().is_none() && st.is_empty());
+    }
+
+    fn bind(device: &str, node: &str, fp: &str) -> RosterBinding {
+        RosterBinding { device: device.into(), name: format!("name-{device}"), node_id: node.into(), fp: fp.into() }
+    }
+
+    #[test]
+    fn roster_binds_a_peer_to_its_device_without_an_invite() {
+        let t = tempfile::tempdir().unwrap();
+        let s = SettingsStore::load(t.path());
+        let fp1 = "1".repeat(64);
+        let out = s.apply_roster(&[bind("dev-1", N1, &fp1)], &[], &[]).unwrap();
+        assert_eq!(out.bound, vec![N1.to_string()]);
+        let p = &s.get().peers[0];
+        assert_eq!((p.device_id.as_str(), p.fp.as_str(), p.state), ("dev-1", fp1.as_str(), PeerState::Approved));
+        assert_eq!(s.approved(), vec![N1.to_string()]);
+        // Applying the same roster again changes nothing (and writes nothing).
+        let before = s.get();
+        s.apply_roster(&[bind("dev-1", N1, &fp1)], &[], &[]).unwrap();
+        assert_eq!(s.get(), before);
+    }
+
+    #[test]
+    fn a_roster_fingerprint_must_agree_with_the_invite() {
+        let t = tempfile::tempdir().unwrap();
+        let s = SettingsStore::load(t.path());
+        let invite_fp = "a".repeat(64);
+        s.approve_peer_fp(N1, "A", Some(&invite_fp)).unwrap();
+        let out = s.apply_roster(&[bind("dev-1", N1, &"b".repeat(64))], &[], &[]).unwrap();
+        assert_eq!(out.mismatched, vec![N1.to_string()]);
+        assert!(out.bound.is_empty());
+        assert!(s.get().peers[0].device_id.is_empty(), "not bound");
+        let out = s.apply_roster(&[bind("dev-1", N1, &invite_fp)], &[], &[]).unwrap();
+        assert_eq!(out.bound, vec![N1.to_string()]);
+    }
+
+    #[test]
+    fn revoking_the_roster_device_revokes_its_peer_and_a_revoked_peer_stays_revoked() {
+        let t = tempfile::tempdir().unwrap();
+        let s = SettingsStore::load(t.path());
+        let fp = "1".repeat(64);
+        s.apply_roster(&[bind("dev-1", N1, &fp), bind("dev-2", N2, &fp)], &[], &[]).unwrap();
+        // The roster entry is gone (a revoked device is dropped from the list): only its id remains.
+        let out = s.apply_roster(&[bind("dev-2", N2, &fp)], &[], &["dev-1".to_string()]).unwrap();
+        assert_eq!(out.newly_revoked, vec![N1.to_string()]);
+        assert_eq!(s.approved(), vec![N2.to_string()]);
+        // A later roster that still lists the node does not bring it back.
+        s.apply_roster(&[bind("dev-1", N1, &fp)], &[], &[]).unwrap();
+        assert_eq!(s.approved(), vec![N2.to_string()]);
+        // Revoking twice reports nothing new.
+        let out = s.apply_roster(&[], &[N1.to_string()], &["dev-1".to_string()]).unwrap();
+        assert!(out.newly_revoked.is_empty());
+    }
+
+    #[test]
+    fn old_settings_files_without_bindings_still_load() {
+        let t = tempfile::tempdir().unwrap();
+        fs::write(t.path().join(FILE_NAME), format!(r#"{{"enabled":true,"peers":[{{"nodeId":"{N1}","name":"A","state":"approved","at":1}}]}}"#)).unwrap();
+        let p = &SettingsStore::load(t.path()).get().peers[0];
+        assert!(p.device_id.is_empty() && p.fp.is_empty());
+    }
+
+    #[test]
+    fn a_panic_in_a_command_is_an_error_not_an_unwind() {
+        let r: Result<u8, String> = tauri::async_runtime::block_on(shield(async {
+            if std::hint::black_box(true) {
+                panic!("boom");
+            }
+            Ok(1)
+        }));
+        assert_eq!(r.unwrap_err(), "internal-error");
+        assert_eq!(tauri::async_runtime::block_on(shield(async { Ok::<_, String>(2) })).unwrap(), 2);
     }
 
     #[test]

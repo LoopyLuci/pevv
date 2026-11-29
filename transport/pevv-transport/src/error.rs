@@ -35,6 +35,10 @@ pub enum Error {
     /// The Transferd overlay refused or failed.
     #[error("overlay: {0}")]
     Overlay(String),
+    /// A task of the transport failed unexpectedly (a panic that was caught). The transport keeps
+    /// running; the text never contains vault bytes.
+    #[error("internal: {0}")]
+    Internal(String),
 }
 
 /// Crate result.

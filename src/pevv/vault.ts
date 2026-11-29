@@ -180,6 +180,26 @@ export async function checkUsbKeyFactor(file: VaultFile, session: Session, meta:
   return false;
 }
 
+/**
+ * Like `checkUsbKeyFactor`, for a holder that keeps only the non-extractable vault key (the extension worker): a slot
+ * counts when the key it unwraps opens this vault's sealed meta.
+ */
+export async function checkUsbKeyFactorForKey(file: VaultFile, meta: VaultMeta, keyFileText: string): Promise<boolean> {
+  const { secret } = parseKeyFile(keyFileText);
+  for (const g of meta.usbKeys ?? []) if (await gateMatches(secret, g.check)) return true;
+  for (const s of usbKeySlots(file)) {
+    try {
+      const raw = await unwrapVaultKey(await usbKek(secret, s.salt), s.wrapped, file.id, s.id);
+      const probe = await sessionFromRaw(raw);
+      try {
+        await openJson(probe.key, file.meta, aad.meta(file.id, file.rev));
+        return true;
+      } finally { wipe(raw); }
+    } catch { /* not this slot, or not this vault */ }
+  }
+  return false;
+}
+
 export async function unlockWithRecoveryCode(file: VaultFile, code: string): Promise<{ session: Session; slotId: string }> {
   if (normalizeCode(code).length !== 20) throw new DecryptError('recovery codes have 20 characters');
   for (const s of file.slots) {

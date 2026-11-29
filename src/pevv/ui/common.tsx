@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import qrcode from 'qrcode-generator';
 import { QR_LEVEL, QR_MARGIN } from '../qr';
+import { saveQrImage } from '../qrsave';
+import type { QrSaveKind } from '../qrsheet';
 import { strength as measure } from '../gen';
 import { usePT, type PKey } from '../i18n';
 import { copySecret, needsReauth, reauthPasskey, reauthPassword, usePevv } from '../store';
@@ -143,7 +145,7 @@ export function useReauthGate(): [ReactNode, (fn: () => void, reason?: string) =
 }
 
 /** Always black on pure white (also in dark mode), a quiet zone of QR_MARGIN modules, lowest version the text allows, shrinks to fit a narrow screen. */
-export function QrCode({ text, size = 280, testId, level = QR_LEVEL }: { text: string; size?: number; testId?: string; level?: 'L' | 'M' | 'Q' | 'H' }) {
+export function QrCode({ text, size = 280, testId, level = QR_LEVEL, saveAs }: { text: string; size?: number; testId?: string; level?: 'L' | 'M' | 'Q' | 'H'; saveAs?: QrSaveKind }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -168,13 +170,51 @@ export function QrCode({ text, size = 280, testId, level = QR_LEVEL }: { text: s
   }, [text, size, level]);
   if (!text) return null;
   return (
-    <canvas
-      ref={ref}
-      role="img"
-      aria-label="QR code"
-      data-testid={testId}
-      style={{ width: size, maxWidth: '100%', height: 'auto', aspectRatio: '1 / 1', background: '#fff', padding: 0, borderRadius: 8, imageRendering: 'pixelated' }}
-    />
+    <>
+      <canvas
+        ref={ref}
+        role="img"
+        aria-label="QR code"
+        data-testid={testId}
+        style={{ width: size, maxWidth: '100%', height: 'auto', aspectRatio: '1 / 1', background: '#fff', padding: 0, borderRadius: 8, imageRendering: 'pixelated' }}
+      />
+      {saveAs && <QrSaveButton texts={[text]} kind={saveAs} />}
+    </>
+  );
+}
+
+const SAVE_WARN: Record<QrSaveKind, PKey> = {
+  vault: 'qrSaveWarnVault', handoff: 'qrSaveWarnHandoff', totp: 'qrSaveWarnTotp', invite: 'qrSaveWarnInvite', pair: 'qrSaveWarnInvite',
+};
+
+/** Saves the shown code(s) as one PNG image. The warning for what the image holds is always visible; a plaintext secret (TOTP) also asks first. */
+export function QrSaveButton({ texts, kind }: { texts: string[]; kind: QrSaveKind }) {
+  const { t } = usePT();
+  const [ask, setAsk] = useState(false);
+  const [state, setState] = useState<'idle' | 'busy' | 'saved' | 'failed'>('idle');
+  if (!texts.length) return null;
+  const go = async () => {
+    setAsk(false);
+    setState('busy');
+    try { setState((await saveQrImage(texts, kind)) ? 'saved' : 'idle'); } catch { setState('failed'); }
+  };
+  const many = texts.length > 1;
+  return (
+    <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="pevv-qr-save-box">
+      <p className="text-center text-[0.68rem] text-accent-gold" data-testid="pevv-qr-save-warn">{t(SAVE_WARN[kind])}</p>
+      {ask ? (
+        <div className="flex flex-wrap justify-center gap-2">
+          <button type="button" className={btnDanger} data-testid="pevv-qr-save-confirm" onClick={() => void go()}>{t('qrSaveAnyway')}</button>
+          <button type="button" className={btn} onClick={() => setAsk(false)}>{t('cancel')}</button>
+        </div>
+      ) : (
+        <button type="button" className={`${btn} min-h-11`} disabled={state === 'busy'} data-testid="pevv-qr-save" onClick={() => { if (kind === 'totp') setAsk(true); else void go(); }}>
+          {many ? t('qrSaveAll', { n: texts.length }) : t('qrSave')}
+        </button>
+      )}
+      {state === 'saved' && <p className="text-xs text-accent-green" role="status">{t('qrSaved')}</p>}
+      {state === 'failed' && <p className="text-xs text-accent-red" role="alert">{t('qrSaveFailed')}</p>}
+    </div>
   );
 }
 

@@ -7,6 +7,7 @@ import { PevvLogo } from '../brand/PevvLogo';
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@/styles/globals.css';
+import { THEME_CHOICES, initTheme, useThemeStore } from '../host/theme';
 import { DEFAULT_GEN, generatePassword, strength } from '../gen';
 import { type LinkView, type LoginRef, type PopupRequest, type PopupState, type Reply, originOf } from './protocol';
 
@@ -23,6 +24,16 @@ async function call<T>(m: PopupRequest): Promise<T> {
 
 interface Tab { id: number | null; url: string | null }
 
+function ThemePick() {
+  const theme = useThemeStore((s) => s.theme);
+  const setTheme = useThemeStore((s) => s.setTheme);
+  return (
+    <select className="min-h-8 rounded-md border border-space-border bg-space-deep px-1 text-xs text-ink-secondary" aria-label="Theme" title="Theme" value={theme} onChange={(e) => setTheme(e.target.value as typeof theme)} data-testid="ext-theme">
+      {THEME_CHOICES.map((c) => <option key={c} value={c}>{c === 'system' ? 'Auto' : c === 'light' ? 'Light' : 'Dark'}</option>)}
+    </select>
+  );
+}
+
 function openVaultScreen(): void {
   void chrome.tabs.create({ url: chrome.runtime.getURL('extension/vault.html') });
   window.close();
@@ -31,6 +42,22 @@ function openVaultScreen(): void {
 function hostOf(origin: string | null): string {
   if (!origin) return '';
   try { return new URL(origin).host; } catch { return origin; }
+}
+
+/** Pick a `.pevvkey` file and hand its text to the worker. A key file is a small JSON text; nothing else is read. */
+function KeyFilePick({ label, kind, go, busy }: { label: string; kind: 'unlock-keyfile' | 'keyfile'; go: (m: PopupRequest) => Promise<void>; busy: boolean }) {
+  return (
+    <label className="flex flex-col gap-1 text-xs text-ink-secondary" data-testid={`ext-${kind}`}>{label}
+      <input type="file" accept=".pevvkey,application/json,text/plain" disabled={busy} className="text-xs" data-testid={`ext-${kind}-file`}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          if (f.size > 4096) { void go({ type: kind, text: '' }); return; }
+          void f.text().then((text) => go({ type: kind, text }));
+        }} />
+    </label>
+  );
 }
 
 function Locked({ st, refresh }: { st: PopupState; refresh: () => void }) {
@@ -53,11 +80,16 @@ function Locked({ st, refresh }: { st: PopupState; refresh: () => void }) {
   }
   if (st.status === 'second-factor') {
     return (
-      <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void go({ type: 'totp', code }); }} data-testid="ext-2fa">
-        <label className="flex flex-col gap-1 text-xs text-ink-secondary">Authenticator code
-          <input className={input} inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(e.target.value)} data-testid="ext-totp" />
-        </label>
-        <button type="submit" className={btnPrimary} disabled={busy || code.length < 6}>Verify</button>
+      <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); if (st.pending.totp) void go({ type: 'totp', code }); }} data-testid="ext-2fa">
+        {st.pending.totp && (
+          <>
+            <label className="flex flex-col gap-1 text-xs text-ink-secondary">Authenticator code
+              <input className={input} inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(e.target.value)} data-testid="ext-totp" />
+            </label>
+            <button type="submit" className={btnPrimary} disabled={busy || code.length < 6}>Verify</button>
+          </>
+        )}
+        {st.pending.usbKey && <KeyFilePick label="Key file (second factor)" kind="keyfile" go={go} busy={busy} />}
         {err && <p className="text-xs text-red-300" role="alert" data-testid="ext-error">{err}</p>}
       </form>
     );
@@ -69,7 +101,8 @@ function Locked({ st, refresh }: { st: PopupState; refresh: () => void }) {
       </label>
       <button type="submit" className={btnPrimary} disabled={busy || !pw} data-testid="ext-unlock">{busy ? 'Unlocking…' : 'Unlock'}</button>
       {(err ?? st.blocked) && <p className="text-xs text-red-300" role="alert" data-testid="ext-error">{err ?? st.blocked}</p>}
-      <p className="text-[0.65rem] text-ink-muted">Recovery code or kit? Use the <button type="button" className="underline" onClick={openVaultScreen}>vault screen</button>.</p>
+      <KeyFilePick label="Or unlock with a key file" kind="unlock-keyfile" go={go} busy={busy} />
+      <p className="text-[0.65rem] text-ink-muted">Recovery code, recovery key or kit? They set a new master password, so use the <button type="button" className="underline" onClick={openVaultScreen} data-testid="ext-recovery">vault screen</button>.</p>
     </form>
   );
 }
@@ -289,6 +322,7 @@ function Popup() {
       <header className="flex items-center gap-2">
         <span className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-accent-cyan"><PevvLogo size={20} small /> PEVV</span>
         <span className="flex-1" />
+        <ThemePick />
         <button type="button" className={btn} onClick={openVaultScreen} title="Items, import, QR, settings">Vault</button>
         {st?.status === 'unlocked' && <button type="button" className={btn} onClick={() => void call({ type: 'lock' }).then(refresh)} aria-label="Lock now" data-testid="ext-lock">🔒</button>}
       </header>
@@ -312,4 +346,5 @@ function Popup() {
   );
 }
 
+initTheme();
 createRoot(document.getElementById('root')!).render(<StrictMode><Popup /></StrictMode>);

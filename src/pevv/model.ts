@@ -143,6 +143,22 @@ export interface VaultDevice {
   seen: number;
   /** Short browser/OS label. Not a hardware serial. */
   agent: string;
+  /** The device's Transferd node (docs/TRANSPORT.md 4.2). Absent for a legacy device or one with no direct link. Optional, ignored by older clients. */
+  node?: DeviceNode | undefined;
+}
+
+/** Binds a roster entry to a Transferd node: the public node id, the key fingerprint, no secrets. */
+export interface DeviceNode {
+  /** Ed25519 public key, 64 lowercase hex. */
+  id: string;
+  /** Key fingerprint, 64 lowercase hex. */
+  fp: string;
+  /** When the binding was made (ms). */
+  at: number;
+  /** How it was made: scanning an invite, or published through the sealed roster by an existing device. */
+  via: 'invite' | 'roster';
+  /** Reach hints (`host:port`), at most 4. */
+  relays?: string[] | undefined;
 }
 
 export interface VaultFile {

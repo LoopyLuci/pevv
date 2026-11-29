@@ -617,7 +617,7 @@ traffic graph visible to the relay; no constant-rate padding; identity keys sent
 | Item | License | Consequence |
 |---|---|---|
 | PEVV | GPL-3.0-only (`package.json`, `LICENSE`) | The combined work is GPL-3.0-only. |
-| TransferDaemon | The `LICENSE` file is **MIT** only (copyright "TransferDaemon Contributors"). The README and badge say "MIT OR Apache-2.0" and ask contributors to license under both, but no `LICENSE-APACHE` file exists. | MIT is compatible with GPL-3.0 (permissive code may be included in a GPL-3.0 work). Even if Apache-2.0 applied, it is compatible with GPL-3.0 (not with GPL-2.0-only). **Treat TransferDaemon as MIT**, and ask upstream to add the Apache text or correct the README. |
+| TransferDaemon | The `LICENSE` file is **MIT** only (copyright "TransferDaemon Contributors"). The README and badge say "MIT OR Apache-2.0" and ask contributors to license under both, but no `LICENSE-APACHE` file exists. | MIT is compatible with GPL-3.0 (permissive code may be included in a GPL-3.0 work). Even if Apache-2.0 applied, it is compatible with GPL-3.0 (not with GPL-2.0-only). **Treat TransferDaemon as MIT**, and ask upstream to add the Apache text or correct the README. Re-checked at `10b5d7d` (2026-11-29): unchanged (MIT `LICENSE` only, README still says MIT OR Apache-2.0, the crate manifests have no `license` field). The new TypeScript package is MIT. |
 | Transferd (spec) | MIT | Documentation and specification; no combination issue. |
 | Dependencies of `transferd-overlay` | Need an inventory (`cargo deny check licenses`, `cargo about`). Direct crates seen: `ml-kem`, `ml-dsa` (a release candidate), `ed25519-dalek` (BSD-3-Clause), `x25519-dalek`, `aes-gcm`, `blake3`, `tokio`, `tokio-tungstenite`, `bincode`, `rsa`, `socket2`. | Expected to be MIT, Apache-2.0 or BSD. Verify, do not assume; add `deny.toml` to CI. `arti-client` (optional Tor feature) must stay off. |
 
@@ -754,7 +754,7 @@ The `pevv-transport` crate is wired into the desktop app. Checked with unit test
 - **Sync.** A Transferd peer is one more lane next to Supabase. The shell's store reads the vault file for `head` and `current`, and **never writes it**: a file from a peer (PUSH or FETCH reply, or the loser side of a fork) is held in memory and announced to the window with a payload-less `transport-event`; the window takes it with `transport_take_staged` and runs `reconcileRemote(file, 'peer')`, i.e. the existing three-way merge, the revoked-writer and key-epoch checks, and the "a locked device stages and verifies at unlock" rule (docs/SYNC.md). No merge logic was copied to Rust. The network compare-and-swap on `rev` (PUSH `base`) and the size/format/vault-id checks run in Rust before a file is even held. The window pushes after local writes (debounced 400 ms) and every 30 s. Supabase is not touched: when no peer is reachable the cloud copy carries on by itself, and the panel says which lane is carrying the vault (`chooseLane`).
 - **Revoke** removes the peer from the allow-list, closes its session and service, sends ROSTER_HINT to the others, and then the window runs the existing `rotateKey` (new vault key, password required, new recovery codes shown once); the rotation is skipped if the revoke itself failed.
 - **UI.** Settings, "Direct device link (Transferd)", English and Spanish (`tfd*` keys, parity tested): on/off, this device's id and eight check words, how the seed is protected, relays and direct addresses, "Add a device" (QR plus text invite, one outstanding, cancel), "Join a device", the six pairing words with approve or decline, the linked devices with reachability and "Remove".
-- **Not done / gaps.** (1) A device with **no vault yet** cannot receive one this way: PSP refuses a different vault id at HELLO, so first-copy transfer to an empty device (design section 5.1 steps 4 and 5) is phase 4; for now the new device must already hold the vault (file, QR or cloud). (2) The peer list is device-local: peers are not yet bound to roster entries (`node` field, migration by roster, phase 4), so a revoke by node id does not also remove a roster device entry, and a peer's decision is not shared through the vault. (3) The extension is unchanged (it still goes through the native host; no ops for sync, phase 6). (4) No two-process end-to-end run, no relay run and no Linux build were done; the crate's loopback test is the only real overlay run. (5) A panic in the overlay aborts the app (`panic = "abort"`); no `catch_unwind` boundary yet. (6) The shell parses only `format`, `id` and `rev` of the vault file envelope. (7) The upstream gaps U1, U2, U3, U4, U5, U11, U12 and U13 stay as listed under phase 1.
+- **Not done / gaps.** *(2026-11-29: gaps 1, 2 and 5 are closed by phase 4, see "Phase 4 status" below.)* (1) A device with **no vault yet** cannot receive one this way: PSP refuses a different vault id at HELLO, so first-copy transfer to an empty device (design section 5.1 steps 4 and 5) is phase 4; for now the new device must already hold the vault (file, QR or cloud). (2) The peer list is device-local: peers are not yet bound to roster entries (`node` field, migration by roster, phase 4), so a revoke by node id does not also remove a roster device entry, and a peer's decision is not shared through the vault. (3) The extension is unchanged (it still goes through the native host; no ops for sync, phase 6). (4) No two-process end-to-end run, no relay run and no Linux build were done; the crate's loopback test is the only real overlay run. (5) A panic in the overlay aborts the app (`panic = "abort"`); no `catch_unwind` boundary yet. (6) The shell parses only `format`, `id` and `rev` of the vault file envelope. (7) The upstream gaps U1, U2, U3, U4, U5, U11, U12 and U13 stay as listed under phase 1.
 
 ### Phase 4: pairing UX, roster binding, migration, revocation (L)
 
@@ -769,6 +769,43 @@ clients), `src/pevv/store.ts` (`revokeDevice` also calls the transport), UI dial
   revoke propagation while one peer is offline; a golden vector for the roster with `node`; a regression test that an old client
   (fixture file) opens a vault whose meta contains `node`.
 - **Exit:** the owner's own devices run migrated for two weeks (stage 1 below) without a manual re-pair.
+
+#### Phase 4 status (2026-11-29, desktop)
+
+Pinned to TransferDaemon `10b5d7dc98a366b07cc6da3d9f13c54d3699ee32` (the API used by `pevv-transport` did not change). Checked by unit tests, the crate's loopback test over the real overlay, and the desktop tests; no GUI and no two-process run were made.
+
+- **Empty-device bootstrap (done).** A device with no vault joins through an invite and, after the six words match and the person approves on the sending device, receives the **encrypted vault file** (ciphertext only; it unlocks with the master password as usual). PSP/1 gained additive messages `BOOT_WANT`, `BOOT_BEGIN`, `BOOT_CHUNK`, `BOOT_END` (0x10 to 0x13), used only when both sides advertise the `boot1` capability, so older peers are unaffected. The joiner sends an empty-vault HELLO; the sender serves it only while a `BootGate` grant exists. That grant is made by the approval, lasts 15 minutes and is spent by one successful transfer (or removed when the peer is revoked). The file streams in chunks with **no size cap**, is checked as a whole (SHA-256) before it is installed, resumes from a partial file (`bootstrap.part` plus `bootstrap.json` in the transport state folder; the offset and hash are agreed in `BOOT_WANT`), and times out (20 s without a message, 30 min overall). A hash mismatch discards the part. The shell only holds the file; the window installs it (`adoptRemote`) and writes the vault file. The setup screen ("I already have a vault") shows the join card on the desktop app only.
+- **Roster binding (done).** `VaultDevice.node {id, fp, at, via, relays?}` is optional, inside the sealed meta, ignored by older clients, merged by `mergeDevices` (the later binding wins; a missing one never erases one). Each device publishes its own node through an ordinary vault write, so it reaches the others over the lanes that already exist (cloud copy, live devices, file) with no re-scan; `via` is `invite` for a device that joined by invite and `roster` for a migrated one. The window hands the shell only public data (`transport_roster_sync`: roster id, name, node id, fingerprint, and the revoked ids); the pure decision lives in `roster.rs` (Rust) and `transferd-roster.ts`, and a node claimed by two entries binds only to the first. A peer approved by a person but not in the roster stays unbound ("Not in your device list yet").
+- **Revoke both ways (done).** Removing a bound peer in the panel runs: transport revoke, roster `revokeDevice`, then **one** `rotateKey`. A device revoked from the roster elsewhere reaches the shell as a revoked id; the shell revokes its bound peer and does **not** rotate (the key rotates once, at the device that started the removal, and the new key reaches the others through the sealed vault).
+- **Panic containment (done, with a limit).** The `guard` module (`guarded`, `guard_sync`, `spawn_guarded`) turns a panic into `Error::Internal` and a status line, at every spawned task, the FFI entry points and each desktop command (`shield`). Non-test crate code denies `unwrap`, `expect`, `panic`, `todo` and `unimplemented` by lint. **`catch_unwind` does nothing under `panic = "abort"`** (the release profile): there the protection is that the code has no panicking path, not the guard. The guards work in unwinding builds (tests, debug) and for a host that builds with unwind. A formatted panic message is never quoted in the status (it could hold data).
+- **Pairing words and U12 (not closable).** The six words still bind both Ed25519 keys and the handshake transcript. Upstream still does not expose the peer's post-quantum key or a fingerprint of it: the inviter's state file holds an entry with an empty key for the joiner (probed), so the words cannot be bound to it. Documented as U12; nothing was faked.
+- **Still open on the desktop.** The panel shows reachability, not a per-peer "last seen"; no two-process or relay run; the extension and Android lanes (phases 5 and 6); the web app cannot be a peer (see "TypeScript package and Wormhole" below).
+
+#### Upstream re-check at 10b5d7d (2026-11-29)
+
+New upstream since `270f79b`: overlay, hole-punch and "ghost key" layers, stream FIN and clean-close fixes, invites capped at 24 hours, pipelined relay forwards with a cached proof of work, lane striping and congestion control, and Python and TypeScript packages. Each U item was re-read against the code:
+
+| U | Status at 10b5d7d | Effect on PEVV |
+|---|---|---|
+| U1 in-process stream API with peer id | **Open.** Still a loopback forward; the handler does not get the peer id. | The crate keeps its loopback bridge (section 3). |
+| U2 unpair | **Open.** | Revoke stays in PEVV: allow-list, session close, service removal, key rotation. |
+| U3 pair without an invite | **Open.** | Migration binds roster ids to peers already paired by invite; a device never paired still needs one scan. |
+| U4 pin ciphersuites | **Open.** | Unchanged (9.6). |
+| U5 UDP relay datagram size | **Open** (pipelining and striping help throughput, not MTU). | Prefer the WebSocket relay once U11 lands. |
+| U6 licence files | **Open.** `LICENSE` is MIT; the README says MIT OR Apache-2.0; no Apache text. | Treat as MIT. |
+| U7 spec and vectors | **Largely closed.** The spec and test vectors exist in the Transferd repository. | A second implementation is now possible (the TypeScript package). Re-verify the vectors against the pinned revision before relying on them. |
+| U8 feature-gate heavy deps | **Open.** Crate manifests carry no licence field. | Size and surface unchanged. |
+| U9 per-datagram proof of work | **Closed.** Pipelined forwards and a cached solved challenge. | Phone cost still unmeasured. |
+| U10 README claims | **Open.** The claims in A.2 remain. | PEVV must not repeat them. |
+| U11 `wss://` relays | **Open** in `OverlayConfig::relays`. | Android on mobile networks still has no TCP path (7.2). |
+| U12 PQ key accessor | **Open** (probed, see above). | Words keep the current binding. |
+| U13 cancel an invite | **Open.** Invites are capped at 24 hours (new). | PEVV keeps its own TTL, one outstanding invite, and a local "cancel" that drops the grant and the shown code; the nonce itself still lives upstream until it expires. |
+
+#### TypeScript package and the Wormhole mailbox (evaluation, not built)
+
+- **Can the TypeScript package make the web app or the extension real Transferd peers?** Not as it stands. It is MIT, needs Node 22 or later and uses `node:net`, `node:dgram`, `node:crypto` and `node:stream`, so it does not run in a browser page or an extension. A browser cannot open UDP at all and cannot accept inbound connections; it could only speak WebSocket (or WebRTC data channels) to a relay, and the relay's WebSocket path is exactly what U11 asks for on the native side. The protocol, ratchet and stream parts are portable in principle (noble crypto, no native code), so a browser build would need: the I/O layer replaced by a WebSocket transport, a browser-safe build of the package, and the vectors from U7 passing. The post-quantum parts (ML-KEM, ML-DSA) in a page also raise the review and size cost. The extension has a better route that already exists: it talks to the desktop app over the native host (phase 6), and the desktop is the Transferd peer.
+- **Can the Wormhole mailbox be serverless pairing or bootstrap?** Only as a **rendezvous**, and not serverless: it is a self-hosted WebSocket mailbox (no public default), with SPAKE2 between the two ends, a pinned certificate, at most 64 KiB per message and 64 messages. That is enough to carry an invite and the short pairing proof (replacing the QR or paste step when two devices cannot see each other), and not enough to carry a vault (the vault bootstrap must stay on the overlay stream, which is chunked and uncapped). It adds a server the person must run, so it does not fit "no account, no server" as a default.
+- **Recommendation.** (1) Keep desktop as the only real Transferd peer for now; the extension keeps using it through the native host. (2) Android (phase 5) should use the native overlay once U1 and U11 land; until then it should not depend on the loopback bridge. (3) Do not build a browser Transferd peer until upstream ships a browser transport and the vectors are verified; revisit then. (4) Treat Wormhole as an optional, self-hosted way to carry the invite when a QR or paste is impractical; do not add it by default and do not put vault data through it. (5) Keep invite-by-QR/paste as the baseline.
 
 ### Phase 5: Android (L)
 
@@ -917,6 +954,15 @@ numbers below are quoted claims, not verified results.
 12. **Documentation conflicts:** `CONTEXT.md` documents the "authenticated handshake" and "trust on first use" in the messaging
     stack; the overlay re-implements pairing separately. Two identity-pinning code paths exist; PEVV would use only the overlay's.
 
+### A.3b Re-check at `10b5d7d` (2026-11-29)
+
+Method: the changes since `270f79b` were read, and the U12 question was probed by running two overlay nodes (the inviter's state file holds an empty key entry for the joiner). Still nothing from an external audit.
+
+- **Better:** per-datagram proof of work is cached and forwards are pipelined (item 6); the spec and vectors now live in the Transferd repository (item 1 is largely closed); stream FIN and clean-close fixes; invites are capped at 24 hours; lane striping and congestion control; Python and TypeScript packages exist, so a second implementation is possible.
+- **Unchanged:** no in-process stream API with peer id (item 3), no unpair (item 4), no MTU cap or fragmentation (item 5), no `wss://` relay in the overlay config, no PQ key accessor, no invite cancel, README claims in A.2 still present, licence text mismatch, no external audit, hole punching still cone-NAT only.
+- **New to watch:** the "ghost key" and hole-punch layers add handshake paths that PEVV does not use; keep them out of the build surface where a feature flag allows it (U8).
+- **Verdict unchanged** (A.4): build on it behind the flag, keep the cloud lane, keep PEVV's own vault encryption as the primary protection.
+
 ### A.4 Verdict
 
 TransferDaemon's overlay is good enough to **build on, behind a flag, with a hardening phase**, and not yet good enough to be the
@@ -943,3 +989,12 @@ treats Transferd as defence in depth and keeps the fallback.
 | U11 | Accept `wss://` relays in `OverlayConfig::relays` (and resolve host names). | Mobile networks that drop UDP (section 7.2). | High |
 | U12 | `OverlayNode::peer_key_fingerprint(node_id)`, available to an inviter after first contact. | Pairing words that bind the joiner's post-quantum key (section 5.1). | Medium |
 | U13 | Cancel an issued invite nonce. | One outstanding invite, cancelled when the dialog closes (section 5.2). | Medium |
+
+Status at `10b5d7d` (2026-11-29): U9 closed; U7 largely closed; U1, U2, U3, U4, U5, U6, U8, U10, U11, U12 and U13 open (details in the table under "Upstream re-check at 10b5d7d").
+
+New asks from phase 4:
+
+| # | Change | Why | Priority |
+|---|---|---|---|
+| U14 | A browser-capable build of the TypeScript package (WebSocket relay transport, no `node:*` imports) with the U7 vectors in its tests. | A web app or extension as a real peer (see the evaluation in phase 4). | Medium |
+| U15 | Expose whether a stream's peer id was authenticated by the current session, as part of U1. | Lets the application rely on the session's authentication instead of re-deriving it over a loopback bridge. | Medium |

@@ -10,6 +10,8 @@
     "allow-transport-invite-create",
     "allow-transport-invite-cancel",
     "allow-transport-join",
+    "allow-transport-bootstrap-cancel",
+    "allow-transport-roster-sync",
     "allow-transport-pair-confirm",
     "allow-transport-peer-approve",
     "allow-transport-peer-revoke",

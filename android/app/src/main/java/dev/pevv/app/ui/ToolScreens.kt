@@ -117,6 +117,15 @@ fun ScanScreen(onBack: () -> Unit) {
     val op = rememberOp()
     val run = op.runner()
     var confirm by remember { mutableStateOf<Transfer.ScanHit?>(null) }
+    var confirmBatch by remember { mutableStateOf<List<Transfer.ScanHit.FrameHit>?>(null) }
+    // Frames read from saved images arrive together: install them in one go.
+    fun installBatch(batch: List<Transfer.ScanHit.FrameHit>) = run {
+        frames.clear()
+        var r = ""
+        for (f in batch) r = installFromScan(app, f, frames)
+        progress = if (r.startsWith("progress:")) r.removePrefix("progress:") else null
+        if (r.startsWith("progress:")) throw dev.pevv.app.core.TransferError("qr-incomplete")
+    }
     fun handle(hit: Transfer.ScanHit) = run {
         val r = installFromScan(app, hit, frames)
         progress = when {
@@ -132,7 +141,16 @@ fun ScanScreen(onBack: () -> Unit) {
                 if (hit != null && !op.busy) {
                     if (app.vault.file != null && confirm == null && frames.isEmpty() && progress == null) confirm = hit else handle(hit)
                 }
-            }, Modifier.fillMaxWidth().height(320.dp))
+            }, Modifier.fillMaxWidth().height(320.dp), onTexts = { texts ->
+                val hits = texts.mapNotNull { Transfer.parseScan(it) }
+                val batch = hits.filterIsInstance<Transfer.ScanHit.FrameHit>()
+                if (op.busy) return@QrCamera
+                if (batch.isNotEmpty()) {
+                    if (app.vault.file != null && confirmBatch == null && frames.isEmpty() && progress == null) confirmBatch = batch else installBatch(batch)
+                } else hits.firstOrNull()?.let { hit ->
+                    if (app.vault.file != null && confirm == null && progress == null) confirm = hit else handle(hit)
+                }
+            })
             Page {
                 Text(stringResource(R.string.scan_body))
                 if (!SyncConfig.configured) Text(stringResource(R.string.scan_offline_only), style = MaterialTheme.typography.bodySmall)
@@ -141,6 +159,9 @@ fun ScanScreen(onBack: () -> Unit) {
                 op.error?.let { Text(errorText(it), color = MaterialTheme.colorScheme.error) }
             }
         }
+    }
+    confirmBatch?.let { batch ->
+        ConfirmDialog(stringResource(R.string.replace_vault_title), stringResource(R.string.replace_vault_body), stringResource(R.string.replace), { confirmBatch = null; installBatch(batch) }, { confirmBatch = null }, danger = true)
     }
     confirm?.let { hit ->
         ConfirmDialog(stringResource(R.string.replace_vault_title), stringResource(R.string.replace_vault_body), stringResource(R.string.replace), { confirm = null; handle(hit) }, { confirm = null }, danger = true)
@@ -188,10 +209,12 @@ fun ShareVaultScreen(onBack: () -> Unit) {
                 if (code != null) {
                     QrImage(code, stringResource(R.string.qr_live_desc), 640)
                     Text(stringResource(R.string.qr_live_body))
+                    SaveQrButton(listOf(code), "handoff", stringResource(R.string.qr_save_warn_handoff))
                 } else Busy(stringResource(R.string.working))
             } else if (offline != null) {
                 QrImage(offline[index], stringResource(R.string.qr_offline_desc, index + 1, offline.size), 640)
                 Text(stringResource(R.string.qr_offline_body, index + 1, offline.size))
+                SaveQrButton(offline, "vault", stringResource(R.string.qr_save_warn_vault))
             } else InfoCard(stringResource(R.string.err_qr_too_big), warn = true)
             op.error?.let { Text(errorText(it), color = MaterialTheme.colorScheme.error) }
         }

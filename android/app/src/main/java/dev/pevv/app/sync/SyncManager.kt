@@ -211,6 +211,24 @@ class SyncManager(
         }
     }
 
+    /** The user changed (or cleared) their own sync server: drop everything tied to the old one and start over with the new one. */
+    fun onServerChanged() {
+        stopWatch()
+        rosterJob?.cancel()
+        rosterLink?.close()
+        rosterLink = null
+        rosterJoined = ""
+        rosterPending = null
+        loaded = false; cloudBody = null; cloudRev = 0; lastWritten = ""; absorbed = ""
+        error = null
+        auth.forgetSessions()
+        account = null
+        if (enabled) {
+            scope.launch { pull(); startWatch() }
+            retargetRoster()
+        }
+    }
+
     suspend fun sendCode(email: String) = auth.sendOtp(email)
 
     suspend fun verifyCode(email: String, code: String) {

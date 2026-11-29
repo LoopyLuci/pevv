@@ -272,7 +272,7 @@ The desktop app looks for a new release when it starts and once a day (Settings 
 |---|---|
 | Manual (default) | Tells you with an "Update now" / "Later" card. Nothing is downloaded or installed until you press "Update now". |
 | Auto-download | Downloads and verifies in the background, then shows "Restart to update" / "Later". It installs only when you press the button. |
-| Auto-download and install | Downloads and installs in the background with no prompt, but only while the vault is **locked** (or none exists). With the vault unlocked, in the second-factor step or in setup it waits and installs when the vault locks (on Windows closing the window locks it), so a restart never interrupts an edit. Installing as PEVV quits is not implemented yet. |
+| Auto-download and install | Downloads and installs in the background with no prompt, but only while the vault is **locked** (or none exists). With the vault unlocked, in the second-factor step or in setup it waits and installs when the vault locks (on Windows closing the window locks it), so a restart never interrupts an edit. A verified download that is still waiting is also installed as PEVV quits (tray Quit, or the last window closing on Linux): the vault is locked first, the plugin checks the signature again, and PEVV is not relaunched. |
 
 The signature is checked in every mode: the shell verifies it when downloading and again before installing, and a package that fails is dropped.
 

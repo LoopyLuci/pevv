@@ -161,4 +161,4 @@ Code: `src/pevv/extension/` (worker, core, content script, popup, vault-screen b
 - Sharing a vault with a page that is not PEVV, and reading the browser's own password store. Brave and Chrome passwords come in through the CSV import the vault already has.
 - Store listings (Chrome Web Store, Mozilla signing), icons.
 - Spanish strings in the popup (the vault screen is already EN + ES).
-- The worker does not read the revoked-devices list. Removing the extension in Devices takes effect the next time its vault screen unlocks or syncs: that copy wipes itself, and the worker's copy goes with it. Until then the popup still unlocks with the master password.
+- Recovery codes, the recovery key and kits open the vault screen (they force a new master password). The popup unlocks with the master password or a key file, honours the authenticator-frequency setting, and reads the revoked-devices list at every unlock and whenever a sync reaches the worker: a revoked browser wipes its copy.

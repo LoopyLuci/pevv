@@ -79,6 +79,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import dev.pevv.app.R
 import dev.pevv.app.core.QrDebounce
 import dev.pevv.app.core.QrReader
+import dev.pevv.app.core.QrSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -93,7 +94,7 @@ import kotlin.math.min
  * route for a QR saved as an image. Handles a denied permission and a device with no camera.
  */
 @Composable
-fun QrCamera(onText: (String) -> Unit, modifier: Modifier = Modifier) {
+fun QrCamera(onText: (String) -> Unit, modifier: Modifier = Modifier, onTexts: ((List<String>) -> Unit)? = null) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = LocalView.current
@@ -113,13 +114,24 @@ fun QrCamera(onText: (String) -> Unit, modifier: Modifier = Modifier) {
     }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; if (!it) denied = true }
+    // Codes read from picked images: a whole batch goes to [onTexts] when the screen takes batches (frames in one go), else one by one.
+    fun deliverAll(texts: List<String>) {
+        if (texts.isEmpty()) { message = ctx.getString(R.string.qr_no_code_in_image); return }
+        val batch = onTexts
+        if (batch != null) {
+            view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.KEYBOARD_TAP)
+            batch(texts)
+        } else texts.forEach { deliver(it) }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            val text = withContext(Dispatchers.Default) { decodeImage(ctx, uri) }
-            if (text == null) message = ctx.getString(R.string.qr_no_code_in_image) else deliver(text)
-        }
+        if (uri != null) scope.launch { deliverAll(withContext(Dispatchers.Default) { decodeImages(ctx, listOf(uri)) }) }
     }
     val pickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    // Saved QR images (a sheet PEVV saved, screenshots) or a ZIP of them, from any folder.
+    val fileLoader = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) scope.launch { deliverAll(withContext(Dispatchers.Default) { decodeImages(ctx, uris) }) }
+    }
+    val pickFiles = { fileLoader.launch(arrayOf("image/*", "application/zip", "application/x-zip-compressed")) }
 
     LaunchedEffect(Unit) { if (hasCamera && !granted) ask.launch(Manifest.permission.CAMERA) }
     // Coming back from the system settings: pick up a permission granted there.
@@ -131,7 +143,7 @@ fun QrCamera(onText: (String) -> Unit, modifier: Modifier = Modifier) {
     LaunchedEffect(message) { if (message != null) { delay(3000); message = null } }
 
     if (hasCamera && granted) {
-        LiveCamera(modifier, message, pickImage) { text -> deliver(text) }
+        LiveCamera(modifier, message, pickImage, pickFiles) { text -> deliver(text) }
         return
     }
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -145,6 +157,7 @@ fun QrCamera(onText: (String) -> Unit, modifier: Modifier = Modifier) {
         if (hasCamera) PrimaryButton(stringResource(R.string.allow_camera), { ask.launch(Manifest.permission.CAMERA) })
         if (hasCamera && denied) PrimaryButton(stringResource(R.string.qr_open_settings), { openAppSettings(ctx) })
         PrimaryButton(stringResource(R.string.qr_gallery), pickImage)
+        PrimaryButton(stringResource(R.string.qr_load_saved), pickFiles)
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
@@ -159,7 +172,7 @@ private fun openAppSettings(ctx: Context) {
 }
 
 @Composable
-private fun LiveCamera(modifier: Modifier, message: String?, onGallery: () -> Unit, onCode: (String) -> Unit) {
+private fun LiveCamera(modifier: Modifier, message: String?, onGallery: () -> Unit, onFiles: () -> Unit, onCode: (String) -> Unit) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val onCodeNow by rememberUpdatedState(onCode)
@@ -333,6 +346,7 @@ private fun LiveCamera(modifier: Modifier, message: String?, onGallery: () -> Un
             }
             if (hasBoth) TextButton({ front = !front }) { Text(stringResource(R.string.qr_switch_camera), color = Color.White) }
             TextButton(onGallery) { Text(stringResource(R.string.qr_gallery), color = Color.White) }
+            TextButton(onFiles) { Text(stringResource(R.string.qr_load_saved), color = Color.White) }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.4f)).padding(horizontal = 12.dp)) {
             val status = if (failed) stringResource(R.string.qr_camera_failed) else message
@@ -348,6 +362,56 @@ private fun LiveCamera(modifier: Modifier, message: String?, onGallery: () -> Un
 }
 
 /** Reads a QR out of a picked image; large photos are sampled down to a size ZXing handles, and retried smaller. */
+/** Most pixels decoded at once from a picked image: a sheet of dozens of codes is big, a phone bitmap costs 4 bytes a pixel. */
+private const val MAX_PICKED_PIXELS = 20_000_000
+private const val MAX_PICKED_BYTES = 64 * 1024 * 1024
+
+/** Every QR text in the picked images or ZIPs, any order, no repeats. Empty when nothing was readable. */
+private fun decodeImages(ctx: Context, uris: List<Uri>): List<String> {
+    val texts = LinkedHashSet<String>()
+    for (uri in uris) {
+        try {
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { readCapped(it, MAX_PICKED_BYTES + 1) } ?: continue
+            if (bytes.size > MAX_PICKED_BYTES) continue
+            if (QrSheet.isZip(bytes)) {
+                for ((_, body) in QrSheet.readZip(bytes)) texts.addAll(decodeImageBytes(body))
+            } else {
+                val found = decodeImageBytes(bytes)
+                // A photo that the sheet reader cannot use: the ordinary single-code route, with its downsampling retries.
+                if (found.isEmpty()) decodeImage(ctx, uri)?.let { texts.add(it) } else texts.addAll(found)
+            }
+        } catch (_: Exception) {
+        } catch (_: OutOfMemoryError) {
+        }
+    }
+    return texts.toList()
+}
+
+private fun readCapped(input: java.io.InputStream, max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(65536)
+    while (out.size() < max) {
+        val n = input.read(buf, 0, minOf(buf.size, max - out.size()))
+        if (n < 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
+
+private fun decodeImageBytes(bytes: ByteArray): List<String> {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return emptyList()
+    var sample = 1
+    while ((bounds.outWidth.toLong() / sample) * (bounds.outHeight / sample) > MAX_PICKED_PIXELS) sample *= 2
+    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return emptyList()
+    try {
+        return QrSheet.decode(bmp.width, bmp.height) { x, y, w, h -> IntArray(w * h).also { bmp.getPixels(it, 0, w, x, y, w, h) } }
+    } finally {
+        bmp.recycle()
+    }
+}
+
 private fun decodeImage(ctx: Context, uri: Uri): String? {
     return try {
         val cr = ctx.contentResolver

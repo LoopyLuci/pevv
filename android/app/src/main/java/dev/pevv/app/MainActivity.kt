@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleIntent(intent)
-        setContent { PevvTheme { AppRoot() } }
+        setContent { PevvTheme(pevv.prefs.themeState.value) { AppRoot() } }
     }
 
     override fun onNewIntent(intent: Intent) {

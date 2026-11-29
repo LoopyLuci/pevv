@@ -12,8 +12,10 @@
 import { aad, openJson } from '../crypto';
 import { type EntryData, type VaultFile, type VaultMeta, applyEdit, emptyEntry } from '../model';
 import { type LimiterState, type TotpConfig, limiterBlocked, limiterRecord, verifyTotp } from '../totp';
+import { keyEpoch } from '../merge';
+import { type Recheck, type TrustBinding, asRecheck, asTrustEpoch, trustKeyFromRaw } from '../trust';
 import * as V from '../vault';
-import { type ExtSettings, type ExtStatus, type LoginRef, type OfferView, type Redeemed, DEFAULT_SETTINGS, clampAutoLock } from './protocol';
+import { type ExtPending, type ExtSettings, type ExtStatus, type LoginRef, type OfferView, type Redeemed, DEFAULT_SETTINGS, clampAutoLock } from './protocol';
 
 export interface CoreDeps {
   readVault(): Promise<VaultFile | null>;
@@ -23,12 +25,23 @@ export interface CoreDeps {
   loadNever(): Promise<string[]>;
   saveNever(list: string[]): Promise<void>;
   now?: () => number;
+  /** How often the authenticator is asked for, and the per-device record that skips it (see trust.ts). Absent = always ask. */
+  trust?: {
+    holds(freq: Recheck, b: TrustBinding, now: number): Promise<boolean>;
+    record(b: TrustBinding, now: number): Promise<void>;
+  };
+  /** This browser's id in the vault's device roster (set by the vault screen). Absent = the revoked list cannot be checked. */
+  deviceId?(): Promise<string | null>;
+  /** Remove the stored ciphertext of a vault this browser was revoked from. */
+  dropVault?(): Promise<void>;
   /** Called whenever the status or the lock deadline changes (badge, alarms, keep-alive). */
   onChange?: (status: ExtStatus, lockAt: number | null) => void;
 }
 
 export const TICKET_MS = 30_000;
 export const OFFER_MS = 5 * 60_000;
+
+export const REVOKED_MSG = 'This browser was removed from the vault on another device. Its copy here is gone. Open the vault screen to start again.';
 
 export const PASSKEY_BLOCKED =
   'This vault asks for a passkey or security key after the password. Passkeys made in the PEVV web app do not work inside a browser extension, so it cannot be unlocked here. Link the PEVV desktop app instead: it unlocks with passkeys and security keys itself, and this extension fills from it.';
@@ -66,6 +79,8 @@ export class ExtVault {
   private key: CryptoKey | null = null;
   private meta: VaultMeta | null = null;
   private totp: TotpConfig | null = null;
+  /** HMAC form of the vault key, kept only while the authenticator is pending, so the trust record can be written after it. */
+  private trustKey: CryptoKey | null = null;
   private logins: LoginIndex[] = [];
   private tickets = new Map<number, Ticket>();
   private offers = new Map<number, Offer>();
@@ -73,6 +88,7 @@ export class ExtVault {
   status: ExtStatus = 'none';
   lockAt: number | null = null;
   blocked: string | null = null;
+  pending: ExtPending = { totp: false, usbKey: false };
   error: string | null = null;
   settings: ExtSettings = { ...DEFAULT_SETTINGS };
 
@@ -129,6 +145,8 @@ export class ExtVault {
     this.key = null;
     this.meta = null;
     this.totp = null;
+    this.trustKey = null;
+    this.pending = { totp: false, usbKey: false };
     this.logins = [];
     this.tickets.clear();
     this.offers.clear();
@@ -151,11 +169,7 @@ export class ExtVault {
 
   async unlock(password: string): Promise<ExtStatus> {
     return this.serial(async () => {
-      this.error = null;
-      await this.load();
-      const file = this.file;
-      if (!file) throw new Error('There is no vault in this browser yet. Open the vault screen to add one.');
-      if (file.require.passkey) { this.blocked = PASSKEY_BLOCKED; throw new Error(PASSKEY_BLOCKED); }
+      const file = await this.beginUnlock();
       await this.guard('pw');
       let s: V.Session;
       try {
@@ -165,30 +179,101 @@ export class ExtVault {
         throw e;
       }
       await this.record('pw', true);
-      const key = s.key;
-      V.endSession(s);
-      // The sealed meta is authoritative; the plaintext hint can be stripped.
-      const meta = await V.readMeta(file, { raw: new Uint8Array(0) as V.Session['raw'], key });
-      if (meta.require.passkey) { this.blocked = PASSKEY_BLOCKED; throw new Error(PASSKEY_BLOCKED); }
-      this.blocked = null;
-      this.key = key;
-      this.meta = meta;
-      this.lockAt = this.now() + this.settings.autoLockMin * 60_000;
-      if (meta.require.totp) {
-        if (!file.totp) { this.lock(); throw new Error('The vault requires an authenticator code but its secret is missing.'); }
-        this.totp = await openJson<TotpConfig>(key, file.totp, aad.totp(file.id));
-        this.status = 'second-factor';
-        this.emit();
-        return this.status;
-      }
-      await this.finish();
-      return this.status;
+      return this.open(file, s, false);
     });
+  }
+
+  /** A `.pevvkey` file alone opens the vault (a USB-key slot), like a PRF passkey does on the vault screen. */
+  async unlockKeyFile(text: string): Promise<ExtStatus> {
+    return this.serial(async () => {
+      const file = await this.beginUnlock();
+      if (!V.usbKeySlots(file).length) throw new Error('No key file is set up for this vault. Use your master password.');
+      await this.guard('usb');
+      let s: V.Session;
+      try {
+        s = await V.unlockWithUsbKey(file, text);
+      } catch (e) {
+        if ((e as Error).name === 'DecryptError') await this.record('usb', false);
+        throw e;
+      }
+      await this.record('usb', true);
+      return this.open(file, s, true);
+    });
+  }
+
+  private async beginUnlock(): Promise<VaultFile> {
+    this.error = null;
+    await this.load();
+    const file = this.file;
+    if (!file) throw new Error('There is no vault in this browser yet. Open the vault screen to add one.');
+    if (file.require.passkey) { this.blocked = PASSKEY_BLOCKED; throw new Error(PASSKEY_BLOCKED); }
+    return file;
+  }
+
+  private async isRevoked(meta: VaultMeta): Promise<boolean> {
+    const id = await this.deps.deviceId?.();
+    return !!id && (meta.revokedDevices ?? []).includes(id);
+  }
+
+  /** This browser was removed from the vault: forget the key and the stored copy, and say so. */
+  private async revoke(): Promise<never> {
+    this.file = null;
+    try { await this.deps.dropVault?.(); } catch { /* the next unlock checks again */ }
+    this.lock();
+    this.blocked = REVOKED_MSG;
+    throw new Error(REVOKED_MSG);
+  }
+
+  /** The password or key file was accepted: read the sealed meta, then apply the second factors that still apply. */
+  private async open(file: VaultFile, s: V.Session, usbDone: boolean): Promise<ExtStatus> {
+    let meta: VaultMeta;
+    let trusted = false;
+    let trustKey: CryptoKey | null = null;
+    try {
+      // The sealed meta is authoritative; the plaintext hint can be stripped.
+      meta = await V.readMeta(file, s);
+      if (meta.require.passkey) { this.blocked = PASSKEY_BLOCKED; throw new Error(PASSKEY_BLOCKED); }
+      if (await this.isRevoked(meta)) return await this.revoke();
+      if (meta.require.totp) {
+        // The raw key is needed once, for the "passed the authenticator recently on this device" check. Then it is wiped.
+        trustKey = await trustKeyFromRaw(s.raw);
+        trusted = await this.trustHolds(file, meta, trustKey);
+      }
+    } finally {
+      V.endSession(s);
+    }
+    this.blocked = null;
+    this.key = s.key;
+    this.meta = meta;
+    this.lockAt = this.now() + this.settings.autoLockMin * 60_000;
+    this.pending = { totp: meta.require.totp && !trusted, usbKey: !!meta.require.usbKey && !usbDone };
+    if (this.pending.totp) {
+      if (!file.totp) { this.lock(); throw new Error('The vault requires an authenticator code but its secret is missing.'); }
+      this.totp = await openJson<TotpConfig>(s.key, file.totp, aad.totp(file.id));
+      this.trustKey = trustKey;
+    }
+    if (this.pending.totp || this.pending.usbKey) {
+      this.status = 'second-factor';
+      this.emit();
+      return this.status;
+    }
+    await this.finish();
+    return this.status;
+  }
+
+  private binding(file: VaultFile, meta: VaultMeta, key: CryptoKey): TrustBinding {
+    return { vaultId: file.id, vaultKey: key, keyEpoch: keyEpoch(file), trustEpoch: asTrustEpoch(meta.trustEpoch) };
+  }
+
+  private async trustHolds(file: VaultFile, meta: VaultMeta, key: CryptoKey): Promise<boolean> {
+    const t = this.deps.trust;
+    if (!t) return false;
+    try { return await t.holds(asRecheck(meta.secondFactorRecheck), this.binding(file, meta, key), this.now()); } catch { return false; }
   }
 
   async verifyCode(code: string): Promise<ExtStatus> {
     return this.serial(async () => {
-      if (this.status !== 'second-factor' || !this.totp || !this.meta) throw new Error('Not waiting for a code.');
+      if (this.status !== 'second-factor' || !this.pending.totp || !this.totp || !this.meta) throw new Error('Not waiting for a code.');
       await this.guard('totp');
       const step = await verifyTotp(this.totp, code, this.now(), 1, this.meta.totpLastStep);
       await this.record('totp', step !== null);
@@ -196,7 +281,26 @@ export class ExtVault {
       this.totp = null;
       // Record the used step so the same code cannot unlock twice (same as the vault page).
       await this.write((file, meta) => V.saveMeta(file, this.session(), { ...meta, totpLastStep: step }).then((f) => ({ file: f })));
-      await this.finish();
+      if (this.trustKey && this.file && this.meta) {
+        try { await this.deps.trust?.record(this.binding(this.file, this.meta, this.trustKey), this.now()); } catch { /* the next login asks again */ }
+      }
+      this.trustKey = null;
+      this.pending = { ...this.pending, totp: false };
+      if (!this.pending.usbKey) await this.finish();
+      return this.status;
+    });
+  }
+
+  /** A key file as the second factor after the master password (the vault asks for one). */
+  async verifyKeyFile(text: string): Promise<ExtStatus> {
+    return this.serial(async () => {
+      if (this.status !== 'second-factor' || !this.pending.usbKey || !this.key || !this.file || !this.meta) throw new Error('Not waiting for a key file.');
+      await this.guard('usb');
+      const ok = await V.checkUsbKeyFactorForKey(this.file, this.meta, text);
+      await this.record('usb', ok);
+      if (!ok) throw new Error('That key file is not one this vault accepts.');
+      this.pending = { ...this.pending, usbKey: false };
+      if (!this.pending.totp) await this.finish();
       return this.status;
     });
   }
@@ -212,6 +316,8 @@ export class ExtVault {
     if (!file || !this.key) return;
     const d = await V.decryptAll(file, this.session());
     this.meta = d.meta;
+    // A revoke that arrived with a sync takes effect now, not at the next unlock.
+    if (await this.isRevoked(d.meta)) await this.revoke();
     this.logins = d.entries
       .filter((e) => e.type === 'login')
       .map((e) => ({ id: e.id, title: e.title || e.site || 'Login', site: e.site ?? '', username: e.username ?? '' }));

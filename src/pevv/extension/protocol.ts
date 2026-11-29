@@ -12,6 +12,10 @@ export const STORE = {
   limiter: 'pevv.limit',
   /** Pairing with the desktop app: the shared secret and the request counter. Never the vault. */
   link: 'pevv.link',
+  /** Per-vault "passed the authenticator on this device" records (see ../trust.ts). MACs bound to the vault key, no secrets. */
+  trust: 'pevv.trust',
+  /** This browser's id in the vault's device roster. Written by the vault screen, read by the worker. */
+  deviceId: 'pevv.device',
 } as const;
 
 export interface ExtSettings {
@@ -28,6 +32,9 @@ export const AUTO_LOCK_MIN = 1;
 export const AUTO_LOCK_MAX = 60;
 
 export type ExtStatus = 'none' | 'locked' | 'second-factor' | 'unlocked';
+
+/** What a vault in the second-factor state still waits for. */
+export interface ExtPending { totp: boolean; usbKey: boolean }
 
 /** What the popup may see about a login. Never the password. */
 export interface LoginRef { id: string; title: string; username: string; site: string; matches: boolean }
@@ -54,6 +61,8 @@ export interface LinkView {
 
 export interface PopupState {
   status: ExtStatus;
+  /** While status is `second-factor`: which factors are still missing. */
+  pending: ExtPending;
   /** Plain reason when the vault cannot be unlocked here (e.g. it requires a passkey). */
   blocked: string | null;
   error: string | null;
@@ -70,6 +79,9 @@ export type PopupRequest =
   | { type: 'state'; tabId: number | null; url: string | null }
   | { type: 'unlock'; password: string }
   | { type: 'totp'; code: string }
+  /** Unlock with a `.pevvkey` file alone (`unlock-keyfile`), or pass it as the second factor after the password (`keyfile`). */
+  | { type: 'unlock-keyfile'; text: string }
+  | { type: 'keyfile'; text: string }
   | { type: 'lock' }
   | { type: 'search'; q: string; url: string | null }
   | { type: 'fill'; tabId: number; url: string; id: string }

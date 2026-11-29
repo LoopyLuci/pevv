@@ -11,8 +11,8 @@
  */
 import { create } from 'zustand';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { SYNC_ANON_KEY, SYNC_URL, syncConfigured } from './config';
-import { type SyncErrorCode, reportBusy, reportError, reportPending, reportPulled, reportSynced } from '../syncStatus';
+import { syncAnonKey, syncConfigured, syncUrl } from './config';
+import { type SyncErrorCode, serverNotSetUp, reportBusy, reportError, reportPending, reportPulled, reportSynced } from '../syncStatus';
 
 /** `rev` is the server's row revision (compare-and-swap token); 0 = the server has no row yet. */
 export interface CloudFile { path: string; body: string; rev?: number }
@@ -26,7 +26,7 @@ export const syncEnabled = (): boolean => syncConfigured();
 let clientP: Promise<SupabaseClient | null> | null = null;
 export function getClient(): Promise<SupabaseClient | null> {
   if (!syncConfigured()) return Promise.resolve(null);
-  clientP ??= Promise.resolve(createClient(SYNC_URL, SYNC_ANON_KEY, {
+  clientP ??= Promise.resolve(createClient(syncUrl(), syncAnonKey(), {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'pevv-sync-auth' },
   }));
   return clientP;
@@ -127,8 +127,9 @@ async function push(path: string, body: string, attempt = 0): Promise<void> {
   const expected = useCloudFiles.getState().files.find((f) => f.path === path)?.rev ?? 0;
   reportBusy(true);
   try {
-    const { data, error } = await c.rpc('pevv_put', { p_path: path, p_body: body, p_expected_rev: expected });
-    if (error) { reportError('offline'); return; }
+    const { data, error, status } = await c.rpc('pevv_put', { p_path: path, p_body: body, p_expected_rev: expected });
+    // No fallback to a plain table write: without the function there is no compare-and-swap, so a stale device could overwrite a newer vault.
+    if (error) { reportError(serverNotSetUp(error, status) ? 'not-set-up' : 'offline'); return; }
     const res = data as PutResult | null;
     if (res?.ok) {
       setRev(path, res.rev ?? expected + 1);
@@ -172,7 +173,8 @@ export function pullCloud(): Promise<void> {
       const c = await getClient();
       if (!c || !account) return;
       reportBusy(true);
-      const { data, error } = await c.from('pevv_blobs').select('path, body, rev, deleted_at').is('deleted_at', null);
+      const { data, error, status } = await c.from('pevv_blobs').select('path, body, rev, deleted_at').is('deleted_at', null);
+      if (error && serverNotSetUp(error, status)) { reportError('not-set-up'); return; }
       if (error || !Array.isArray(data)) { reportError('offline'); return; }
       const next = (data as CloudFile[]).filter((r) => (CLOUD_PATHS as readonly string[]).includes(r.path) && typeof r.body === 'string')
         .map((r) => ({ path: r.path, body: r.body, rev: Number(r.rev) || 0 }));

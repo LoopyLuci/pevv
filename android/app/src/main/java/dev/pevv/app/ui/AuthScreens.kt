@@ -90,7 +90,7 @@ fun readText(ctx: android.content.Context, uri: Uri, max: Int = 4_000_000): Stri
 
 /* ───────────────────────── onboarding ───────────────────────── */
 
-private enum class Step { START, CREATE, SIGN_IN, EXPORT_PASSWORD }
+private enum class Step { START, CREATE, SIGN_IN, EXPORT_PASSWORD, SERVER }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,11 +125,13 @@ fun OnboardingScreen(onScan: () -> Unit) {
                     SecondaryButton(stringResource(R.string.import_file), { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) })
                     if (SyncConfig.configured) SecondaryButton(stringResource(R.string.sign_in_sync), { step = Step.SIGN_IN })
                     else Text(stringResource(R.string.sync_not_configured), style = MaterialTheme.typography.bodySmall)
+                    TextButton({ step = Step.SERVER }) { Text(stringResource(R.string.sync_server_title)) }
                     if (op.busy) Busy()
                     op.error?.let { Text(errorText(it), color = MaterialTheme.colorScheme.error) }
                 }
                 Step.CREATE -> CreateVaultForm(onBack = { step = Step.START })
                 Step.SIGN_IN -> SignInForm(onBack = { step = Step.START })
+                Step.SERVER -> { SyncServerForm(); SecondaryButton(stringResource(R.string.back), { step = Step.START }) }
                 Step.EXPORT_PASSWORD -> {
                     Text(stringResource(R.string.export_password_prompt))
                     SecretField(exportPw, { exportPw = it }, stringResource(R.string.export_password))

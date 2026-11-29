@@ -38,7 +38,7 @@ zeroize = "1"
 
 # Pinned to a full commit of TransferDaemon main. Never a branch: a moving dependency under a
 # password manager is not acceptable. Bump deliberately, with a review of the diff.
-transferd-overlay = { git = "https://github.com/LoopyLuci/TransferDaemon", rev = "270f79b67c8e30b7a3d53eaf71e3421e936462bf", optional = true }
+transferd-overlay = { git = "https://github.com/LoopyLuci/TransferDaemon", rev = "10b5d7dc98a366b07cc6da3d9f13c54d3699ee32", optional = true }
 uniffi = { version = "0.28", optional = true }
 
 [[bin]]

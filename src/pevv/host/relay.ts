@@ -11,7 +11,7 @@
  */
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import { b64url, randomBytes } from '../bytes';
-import { SYNC_ANON_KEY, SYNC_URL, syncConfigured } from './config';
+import { syncAnonKey, syncConfigured, syncUrl } from './config';
 import { currentAccount, getClient } from './cloud';
 export const FRAME = 48_000;
 
@@ -35,18 +35,21 @@ export interface Pulled {
   body: string | null;
 }
 
+/** Shown when the project has anonymous sign-ins switched off (the vault-QR relay needs them; email sync does not). */
+export const ANON_OFF = 'Anonymous sign-ins are off on the sync server: turn on Authentication > Providers > Allow anonymous sign-ins (docs/SYNC_SELF_HOSTING.md).';
+
 let relayP: Promise<SupabaseClient | null> | null = null;
 
 function relay(): Promise<SupabaseClient | null> {
   if (!syncConfigured()) return Promise.resolve(null);
   relayP ??= (async () => {
-    const client = createClient(SYNC_URL, SYNC_ANON_KEY, {
+    const client = createClient(syncUrl(), syncAnonKey(), {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'pevv-relay' },
     });
     const { data } = await client.auth.getSession();
     if (!data.session) {
       const { error } = await client.auth.signInAnonymously();
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(/anonymous/i.test(error.message) || (error as { code?: string }).code === 'anonymous_provider_disabled' ? ANON_OFF : error.message);
     }
     return client;
   })().catch((e) => {

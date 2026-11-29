@@ -84,3 +84,34 @@ html.lv-pevv-app [data-testid="pevv-app"] {
   height: 100%;
   min-height: 0;
 }
+
+/* Light theme: same variables, light values. The few fixed colours of the dark design are mapped to the palette. */
+html[data-theme='light'] {
+  --c-space-void: 244 246 251;
+  --c-space-deep: 232 236 246;
+  --c-space-surface: 218 224 240;
+  --c-space-border: 170 180 208;
+
+  --c-ink-primary: 20 26 46;
+  --c-ink-secondary: 62 72 100;
+  --c-ink-muted: 98 108 138;
+
+  --c-accent-cyan: 8 112 134;
+  --c-accent-magenta: 140 40 160;
+  --c-accent-gold: 150 90 0;
+  --c-accent-green: 20 120 58;
+  --c-accent-red: 180 40 40;
+}
+html[data-theme='light'],
+html[data-theme='light'] body,
+html[data-theme='light'].lv-pevv-app,
+html[data-theme='light'].lv-pevv-app body,
+html[data-theme='light'].lv-pevv-app #root { background: rgb(var(--c-space-void)); }
+html[data-theme='light'] .text-cyan-50,
+html[data-theme='light'] .text-cyan-100,
+html[data-theme='light'] .text-cyan-200\/80 { color: rgb(var(--c-ink-primary)); }
+html[data-theme='light'] .text-red-200,
+html[data-theme='light'] .text-red-300 { color: rgb(var(--c-accent-red)); }
+html[data-theme='light'] .text-amber-300 { color: rgb(var(--c-accent-gold)); }
+html[data-theme='light'] .bg-\[\#0b1226\] { background-color: rgb(var(--c-space-deep)); }
+html[data-theme='light'] .bg-\[\#070b16\] { background-color: rgb(var(--c-space-void)); }

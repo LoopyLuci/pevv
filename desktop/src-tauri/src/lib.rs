@@ -301,6 +301,12 @@ fn emit_lock(app: &AppHandle) {
     let _ = app.emit(EVENT_LOCK, ());
 }
 
+/// Runs on every way out (tray Quit, `RunEvent::ExitRequested`): lock the vault, then install a verified
+/// pending update without relaunching (silent mode only; it does nothing otherwise and only acts once).
+fn before_exit(app: &AppHandle) {
+    updater::install_on_quit(app, || emit_lock(app));
+}
+
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show PEVV", true, None::<&str>)?;
     let lock = MenuItem::with_id(app, "lock", "Lock now", true, None::<&str>)?;
@@ -313,7 +319,10 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, ev| match ev.id().as_ref() {
             "show" => show_main(app),
             "lock" => emit_lock(app),
-            "quit" => app.exit(0),
+            "quit" => {
+                before_exit(app);
+                app.exit(0)
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, ev| {
@@ -437,6 +446,8 @@ pub fn run() {
             transport::transport_invite_create,
             transport::transport_invite_cancel,
             transport::transport_join,
+            transport::transport_bootstrap_cancel,
+            transport::transport_roster_sync,
             transport::transport_pair_confirm,
             transport::transport_peer_approve,
             transport::transport_peer_revoke,
@@ -445,7 +456,8 @@ pub fn run() {
             updater::update_enabled,
             updater::update_check,
             updater::update_download,
-            updater::update_install
+            updater::update_install,
+            updater::update_set_quit_install
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -488,8 +500,13 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running PEVV");
+        .build(tauri::generate_context!())
+        .expect("error while building PEVV")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                before_exit(app);
+            }
+        });
 }
 
 /// `--register-link` / `--unregister-link` (installer hooks). False if the flag is not ours.

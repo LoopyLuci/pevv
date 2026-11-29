@@ -25,6 +25,10 @@ pub const MAX_CONTROL: usize = 16 * 1024;
 pub const BLOB_CHUNK: usize = 64 * 1024;
 /// Header: type, flags, 4-byte length.
 pub const HEADER_LEN: usize = 6;
+/// Capability both ends name in HELLO to say they speak the first-copy (bootstrap) messages.
+pub const CAP_BOOT: &str = "boot1";
+/// Most bytes one BOOT_CHUNK may carry. This bounds a *piece*; the file itself has no size cap.
+pub const MAX_BOOT_CHUNK: usize = 1024 * 1024;
 
 /// Frame type codes.
 pub mod kind {
@@ -42,6 +46,14 @@ pub mod kind {
     pub const PUSH_ACK: u8 = 0x06;
     /// Early revocation notice.
     pub const ROSTER_HINT: u8 = 0x07;
+    /// An empty device asks for the first copy of the vault (where to resume from).
+    pub const BOOT_WANT: u8 = 0x10;
+    /// The sender's answer: which file, how big, where it starts.
+    pub const BOOT_BEGIN: u8 = 0x11;
+    /// One piece of the file, at an offset.
+    pub const BOOT_CHUNK: u8 = 0x12;
+    /// The whole file was sent; carries its SHA-256 again.
+    pub const BOOT_END: u8 = 0x13;
     /// Protocol or policy error; the stream closes after it.
     pub const ERR: u8 = 0x7e;
     /// Clean close.
@@ -184,6 +196,51 @@ pub struct RosterHint {
     pub revoked: Vec<String>,
 }
 
+/// BOOT_WANT body: an empty device asks for the vault. `offset` bytes of the file whose SHA-256
+/// is `hash` are already on disk (0 and empty for a fresh start), so the sender can resume.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootWant {
+    /// The vault id the peer announced in its HELLO.
+    pub vault: String,
+    /// Bytes already held.
+    #[serde(default)]
+    pub offset: u64,
+    /// SHA-256 hex of the file those bytes belong to (empty when none).
+    #[serde(default)]
+    pub hash: String,
+}
+
+/// BOOT_BEGIN body: the file that follows in BOOT_CHUNKs, from `offset`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootBegin {
+    /// Vault id.
+    pub vault: String,
+    /// Revision of the file.
+    pub rev: u64,
+    /// SHA-256 hex of the whole file.
+    pub hash: String,
+    /// Size of the whole file in bytes (any size is valid).
+    pub size: u64,
+    /// Where the chunks start: 0, or the receiver's `offset` when the sender honours a resume.
+    pub offset: u64,
+}
+
+/// BOOT_CHUNK header; `len` raw bytes follow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootChunkHeader {
+    /// Offset of the first byte in the file.
+    pub off: u64,
+    /// Number of bytes that follow (at most [`MAX_BOOT_CHUNK`]).
+    pub len: u64,
+}
+
+/// BOOT_END body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootEnd {
+    /// SHA-256 hex of the whole file.
+    pub hash: String,
+}
+
 /// ERR body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrBody {
@@ -210,6 +267,14 @@ pub enum Message {
     PushAck(PushAck),
     /// ROSTER_HINT.
     RosterHint(RosterHint),
+    /// BOOT_WANT.
+    BootWant(BootWant),
+    /// BOOT_BEGIN.
+    BootBegin(BootBegin),
+    /// BOOT_CHUNK with its bytes.
+    BootChunk(BootChunkHeader, Vec<u8>),
+    /// BOOT_END.
+    BootEnd(BootEnd),
     /// ERR.
     Err(ErrBody),
     /// BYE.
@@ -253,6 +318,17 @@ impl Message {
             }
             Message::PushAck(b) => frame(kind::PUSH_ACK, &json(b)?, &[]),
             Message::RosterHint(b) => frame(kind::ROSTER_HINT, &json(b)?, &[]),
+            Message::BootWant(b) => frame(kind::BOOT_WANT, &json(b)?, &[]),
+            Message::BootBegin(b) => frame(kind::BOOT_BEGIN, &json(b)?, &[]),
+            Message::BootChunk(h, bytes) => {
+                if h.len != bytes.len() as u64 || bytes.len() > MAX_BOOT_CHUNK {
+                    return Err(Error::Invalid(
+                        "chunk length does not match the bytes".into(),
+                    ));
+                }
+                frame(kind::BOOT_CHUNK, &json(h)?, bytes)
+            }
+            Message::BootEnd(b) => frame(kind::BOOT_END, &json(b)?, &[]),
             Message::Err(b) => frame(kind::ERR, &json(b)?, &[]),
             Message::Bye => frame(kind::BYE, b"{}", &[]),
             Message::Unknown(_) => return Err(Error::Protocol("cannot encode unknown".into())),
@@ -276,7 +352,7 @@ impl Message {
         }
         let body = &buf[HEADER_LEN..end];
         match ty {
-            kind::BLOB | kind::PUSH => {
+            kind::BLOB | kind::PUSH | kind::BOOT_CHUNK => {
                 let size = declared_size(ty, body)?;
                 let total = end
                     .checked_add(size)
@@ -303,6 +379,15 @@ fn check_blob(size: u64, hash: &str, bytes: &[u8]) -> Result<()> {
 
 /// The `size` a BLOB or PUSH header declares. Any size is valid; the caller reads it in chunks.
 fn declared_size(ty: u8, body: &[u8]) -> Result<usize> {
+    if ty == kind::BOOT_CHUNK {
+        let len = serde_json::from_slice::<BootChunkHeader>(body)
+            .map_err(|e| Error::Protocol(e.to_string()))?
+            .len;
+        return match usize::try_from(len) {
+            Ok(n) if n <= MAX_BOOT_CHUNK => Ok(n),
+            _ => Err(Error::TooLarge("boot chunk")),
+        };
+    }
     let size = if ty == kind::BLOB {
         serde_json::from_slice::<BlobHeader>(body)
             .map_err(|e| Error::Protocol(e.to_string()))?
@@ -337,6 +422,19 @@ fn parse(ty: u8, body: &[u8], tail: Option<Vec<u8>>) -> Result<Message> {
         }
         kind::PUSH_ACK => Message::PushAck(de(body)?),
         kind::ROSTER_HINT => Message::RosterHint(de(body)?),
+        kind::BOOT_WANT => Message::BootWant(de(body)?),
+        kind::BOOT_BEGIN => Message::BootBegin(de(body)?),
+        kind::BOOT_CHUNK => {
+            let h: BootChunkHeader = de(body)?;
+            let bytes = tail.unwrap_or_default();
+            if h.len != bytes.len() as u64 {
+                return Err(Error::Invalid(
+                    "chunk length does not match the bytes".into(),
+                ));
+            }
+            Message::BootChunk(h, bytes)
+        }
+        kind::BOOT_END => Message::BootEnd(de(body)?),
         kind::ERR => Message::Err(de(body)?),
         kind::BYE => Message::Bye,
         other => Message::Unknown(other),
@@ -373,7 +471,7 @@ pub async fn read_message<R: AsyncRead + Unpin>(r: &mut R) -> Result<Option<Mess
     }
     let mut body = vec![0u8; len];
     r.read_exact(&mut body).await?;
-    let tail = if ty == kind::BLOB || ty == kind::PUSH {
+    let tail = if matches!(ty, kind::BLOB | kind::PUSH | kind::BOOT_CHUNK) {
         let size = declared_size(ty, &body)?;
         Some(read_blob(r, size).await?)
     } else {
@@ -565,6 +663,40 @@ mod tests {
         let mut r = &wire[..];
         assert!(read_message(&mut r).await.is_err());
         assert!(Message::decode(&wire).is_err());
+    }
+
+    #[test]
+    fn bootstrap_messages_round_trip_and_bound_a_chunk_not_the_file() {
+        let msgs = vec![
+            Message::BootWant(BootWant {
+                vault: "v".into(),
+                offset: 10,
+                hash: "ab".into(),
+            }),
+            Message::BootBegin(BootBegin {
+                vault: "v".into(),
+                rev: 3,
+                hash: "cd".into(),
+                size: u64::from(u32::MAX) * 4,
+                offset: 10,
+            }),
+            Message::BootChunk(BootChunkHeader { off: 10, len: 4 }, vec![1, 2, 3, 4]),
+            Message::BootEnd(BootEnd { hash: "cd".into() }),
+        ];
+        for m in msgs {
+            let wire = m.encode().unwrap();
+            let (back, used) = Message::decode(&wire).unwrap();
+            assert_eq!(back, m);
+            assert_eq!(used, wire.len());
+        }
+        // A chunk header that lies about its length, or asks for more than a piece may carry.
+        assert!(
+            Message::BootChunk(BootChunkHeader { off: 0, len: 5 }, vec![1])
+                .encode()
+                .is_err()
+        );
+        let huge = frame(kind::BOOT_CHUNK, br#"{"off":0,"len":99999999999}"#, b"x");
+        assert!(matches!(Message::decode(&huge), Err(Error::TooLarge(_))));
     }
 
     #[tokio::test]

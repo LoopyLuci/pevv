@@ -16,6 +16,7 @@ use crate::bridge::{service_name, wrap_stream, LoopbackBridge};
 use crate::config::{clamp_ttl, TransportConfig, INVITE_TTL_DEFAULT};
 use crate::engine::{Engine, EventSink, Report, SyncEvent};
 use crate::error::{Error, Result};
+use crate::guard::spawn_guarded;
 use crate::policy::AllowList;
 use crate::sas::{fingerprint_words, sas_words};
 use crate::seal::{Protection, SeedFile, SeedSealer};
@@ -24,6 +25,7 @@ use crate::store::VaultStore;
 const SEED_FILE: &str = "pevv-node-seed.sealed";
 const STATE_FILE: &str = "overlay-state.json";
 const AUDIT_FILE: &str = "overlay-audit.jsonl";
+const BOOT_DIR: &str = "bootstrap";
 
 /// What the host UI is told about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +80,7 @@ pub struct Transport {
     outstanding: Mutex<Option<([u8; 16], u64)>>,
     cancelled: Mutex<Vec<[u8; 16]>>,
     events: broadcast::Sender<TransportEvent>,
+    failure: Arc<Mutex<Option<String>>>,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
@@ -142,13 +145,20 @@ impl Transport {
 
         let (tx, _) = broadcast::channel(256);
         let allow = AllowList::new();
+        let failure: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let sink: EventSink = {
             let tx = tx.clone();
+            let failure = failure.clone();
             Arc::new(move |e| {
+                if let SyncEvent::Failed { reason, .. } = &e {
+                    *failure.lock() = Some(reason.clone());
+                }
                 let _ = tx.send(TransportEvent::Sync(e));
             })
         };
-        let engine = Arc::new(Engine::new(store, allow.clone(), sink));
+        let engine = Arc::new(
+            Engine::new(store, allow.clone(), sink).with_boot_dir(cfg.state_dir.join(BOOT_DIR)),
+        );
         let t = Arc::new(Self {
             node,
             engine,
@@ -161,6 +171,7 @@ impl Transport {
             outstanding: Mutex::new(None),
             cancelled: Mutex::new(Vec::new()),
             events: tx,
+            failure,
             tasks: Mutex::new(Vec::new()),
         });
         t.spawn_pairing_watcher();
@@ -190,6 +201,17 @@ impl Transport {
     /// Subscribe to events.
     pub fn events(&self) -> broadcast::Receiver<TransportEvent> {
         self.events.subscribe()
+    }
+
+    /// The last stream failure (timeout, protocol or I/O error, a caught panic), for a status
+    /// line. Deliberate refusals are not failures.
+    pub fn last_failure(&self) -> Option<String> {
+        self.failure.lock().clone()
+    }
+
+    /// Forget the last failure (the host showed it).
+    pub fn clear_failure(&self) {
+        *self.failure.lock() = None;
     }
 
     /// The configuration in force.
@@ -278,6 +300,10 @@ impl Transport {
         }
         if approved {
             self.allow.allow(&node_id);
+            // The person compared the words: this node may fetch the first copy of the vault.
+            self.engine
+                .boot_gate()
+                .grant(&node_id, crate::boot::GRANT_TTL);
             self.ensure_bridge(&node_id).await?;
         } else {
             self.drop_peer(&node_id).await;
@@ -325,6 +351,7 @@ impl Transport {
     }
 
     async fn drop_peer(&self, node_id: &str) {
+        self.engine.boot_gate().revoke(node_id);
         self.bridges.lock().remove(node_id); // drops the listener task
         let _ = self
             .node
@@ -396,6 +423,20 @@ impl Transport {
         self.engine.push(&peer, io).await
     }
 
+    /// Receive the first copy of the vault from `peer` on a device that holds none. The peer must
+    /// have approved this device (the six words) and be on our allow-list (it is, after
+    /// [`Transport::invite_accept`]). The file lands in the store's `adopt_first`; resumes from a
+    /// saved part file and ends in an error, never a panic, on a timeout or a bad hash.
+    pub async fn bootstrap_from(&self, peer: &str) -> Result<Report> {
+        let peer = peer.to_ascii_lowercase();
+        let io = self.open_io(&peer).await?;
+        let r = crate::guard::guarded(self.engine.bootstrap(&peer, io)).await?;
+        if let Err(e) = &r {
+            self.engine.report_failure(&peer, e);
+        }
+        r
+    }
+
     /// Stop the transport: close bridges and tasks. The overlay node ends when dropped.
     pub fn shutdown(&self) {
         self.bridges.lock().clear();
@@ -407,7 +448,7 @@ impl Transport {
     fn spawn_pairing_watcher(self: &Arc<Self>) {
         let mut rx = self.node.events().subscribe();
         let me = Arc::downgrade(self);
-        let task = tokio::spawn(async move {
+        let task = spawn_guarded(|_| {}, async move {
             while let Ok(ev) = rx.recv().await {
                 let Some(me) = me.upgrade() else { break };
                 if ev.kind != "peer.paired" || !ev.detail.ends_with("accepted our invite") {
@@ -420,7 +461,10 @@ impl Transport {
                     .detail
                     .trim_end_matches(" accepted our invite")
                     .to_string();
-                tokio::spawn(async move { me.on_pair_request(ev.node_id, name).await });
+                spawn_guarded(
+                    |_| {},
+                    async move { me.on_pair_request(ev.node_id, name).await },
+                );
             }
         });
         self.tasks.lock().push(task);

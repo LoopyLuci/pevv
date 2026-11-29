@@ -47,6 +47,8 @@ fn main() {
         "transport_invite_create",
         "transport_invite_cancel",
         "transport_join",
+        "transport_bootstrap_cancel",
+        "transport_roster_sync",
         "transport_pair_confirm",
         "transport_peer_approve",
         "transport_peer_revoke",

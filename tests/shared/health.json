@@ -1,0 +1,585 @@
+{
+  "now": 1794484800000,
+  "strength": [
+    {
+      "password": "",
+      "score": 0,
+      "bits": 0,
+      "common": false,
+      "warnings": []
+    },
+    {
+      "password": "password",
+      "score": 0,
+      "bits": 10,
+      "common": true,
+      "warnings": [
+        "common",
+        "short"
+      ]
+    },
+    {
+      "password": "Password1!",
+      "score": 0,
+      "bits": 10,
+      "common": true,
+      "warnings": [
+        "common",
+        "short"
+      ]
+    },
+    {
+      "password": "correct-horse-battery-staple",
+      "score": 4,
+      "bits": 137,
+      "common": false,
+      "warnings": []
+    },
+    {
+      "password": "Xk#9vL!2qR$7mZ@4",
+      "score": 4,
+      "bits": 101,
+      "common": false,
+      "warnings": []
+    },
+    {
+      "password": "aaaaaaaaaa",
+      "score": 0,
+      "bits": 15,
+      "common": false,
+      "warnings": [
+        "repeats",
+        "short"
+      ]
+    },
+    {
+      "password": "qwertyuiop",
+      "score": 0,
+      "bits": 20,
+      "common": false,
+      "warnings": [
+        "sequence",
+        "short"
+      ]
+    },
+    {
+      "password": "abc",
+      "score": 0,
+      "bits": 8,
+      "common": false,
+      "warnings": [
+        "short"
+      ]
+    },
+    {
+      "password": "P@ssw0rd2024",
+      "score": 0,
+      "bits": 10,
+      "common": true,
+      "warnings": [
+        "common",
+        "year"
+      ]
+    },
+    {
+      "password": "Tr0ub4dor&3",
+      "score": 3,
+      "bits": 68,
+      "common": false,
+      "warnings": [
+        "short"
+      ]
+    },
+    {
+      "password": "Acid-Acorn-Acre-Acts",
+      "score": 1,
+      "bits": 41,
+      "common": false,
+      "warnings": []
+    },
+    {
+      "password": "1234567890123456",
+      "score": 0,
+      "bits": 23,
+      "common": false,
+      "warnings": [
+        "sequence"
+      ]
+    },
+    {
+      "password": "MyDog1999",
+      "score": 1,
+      "bits": 45,
+      "common": false,
+      "warnings": [
+        "repeats",
+        "year",
+        "short"
+      ]
+    },
+    {
+      "password": "letmein!!",
+      "score": 0,
+      "bits": 10,
+      "common": true,
+      "warnings": [
+        "common",
+        "short"
+      ]
+    },
+    {
+      "password": "zxcvbnm123456",
+      "score": 0,
+      "bits": 10,
+      "common": true,
+      "warnings": [
+        "common",
+        "sequence"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "name": "logins",
+      "entries": [
+        {
+          "id": "a",
+          "ver": 1,
+          "type": "login",
+          "title": "a",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1793620800000,
+          "history": [],
+          "site": "https://a.example",
+          "username": "u",
+          "password": "password"
+        },
+        {
+          "id": "b",
+          "ver": 1,
+          "type": "login",
+          "title": "b",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1793620800000,
+          "history": [],
+          "site": "https://b.example",
+          "username": "u",
+          "password": "Xk#9vL!2qR$7mZ@4",
+          "totp": "JBSWY3DPEHPK3PXP"
+        },
+        {
+          "id": "c",
+          "ver": 1,
+          "type": "login",
+          "title": "c",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1759924800000,
+          "history": [],
+          "site": "https://c.example",
+          "username": "u",
+          "password": "Xk#9vL!2qR$7mZ@4"
+        },
+        {
+          "id": "d",
+          "ver": 1,
+          "type": "login",
+          "title": "d",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1793620800000,
+          "history": [],
+          "site": "http://d.example",
+          "username": "u",
+          "password": "Pq!8sT#3wY$6nB@1"
+        },
+        {
+          "id": "e",
+          "ver": 1,
+          "type": "login",
+          "title": "e",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1793620800000,
+          "history": [],
+          "site": "http://localhost:3000",
+          "username": "u",
+          "password": "Mn@4rV#8kD!2xQ$6"
+        },
+        {
+          "id": "f",
+          "ver": 1,
+          "type": "login",
+          "title": "f",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1793620800000,
+          "history": [],
+          "site": "no-scheme.example",
+          "username": "u",
+          "password": "Hj$5tG!9wE#3bN@7"
+        },
+        {
+          "id": "g",
+          "ver": 1,
+          "type": "login",
+          "title": "g",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1793620800000,
+          "history": [],
+          "username": "u",
+          "password": "Zc&6yU!2pL#8aK$4"
+        },
+        {
+          "id": "h",
+          "ver": 1,
+          "type": "login",
+          "title": "h",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1793620800000,
+          "history": [],
+          "site": "https://www.dup.example/login",
+          "username": "Me",
+          "password": "Rt!3fB#7nM$2cX@9",
+          "totp": "JBSWY3DPEHPK3PXP"
+        },
+        {
+          "id": "i",
+          "ver": 1,
+          "type": "login",
+          "title": "i",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1793620800000,
+          "history": [],
+          "site": "https://dup.example",
+          "username": "me",
+          "password": "Wq#5dS!8vH$1jP@6",
+          "totp": "JBSWY3DPEHPK3PXP"
+        }
+      ],
+      "expected": {
+        "weak": [
+          "a"
+        ],
+        "common": [
+          "a"
+        ],
+        "reused": [
+          "b",
+          "c"
+        ],
+        "old": [
+          "c"
+        ],
+        "insecure": [
+          "d"
+        ],
+        "duplicates": [
+          "h",
+          "i"
+        ],
+        "no2fa": [
+          "a",
+          "c",
+          "d",
+          "e"
+        ],
+        "cardsExpired": [],
+        "cardsSoon": [],
+        "cardsInvalid": [],
+        "sshUnprotected": [],
+        "score": 33
+      }
+    },
+    {
+      "name": "mixed kinds",
+      "entries": [
+        {
+          "id": "k1",
+          "ver": 1,
+          "type": "apikey",
+          "title": "k1",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "service": "s",
+          "key": "sk_live_same"
+        },
+        {
+          "id": "k2",
+          "ver": 1,
+          "type": "apikey",
+          "title": "k2",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "service": "t",
+          "key": "sk_live_same"
+        },
+        {
+          "id": "n",
+          "ver": 1,
+          "type": "note",
+          "title": "n",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "notes": "x"
+        },
+        {
+          "id": "card-old",
+          "ver": 1,
+          "type": "card",
+          "title": "card-old",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "number": "4111111111111111",
+          "expiry": "01/25"
+        },
+        {
+          "id": "card-soon",
+          "ver": 1,
+          "type": "card",
+          "title": "card-soon",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "number": "4111111111111111",
+          "expiry": "12/26"
+        },
+        {
+          "id": "card-bad",
+          "ver": 1,
+          "type": "card",
+          "title": "card-bad",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "number": "4111111111111112",
+          "expiry": "01/40"
+        },
+        {
+          "id": "card-ok",
+          "ver": 1,
+          "type": "card",
+          "title": "card-ok",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "number": "4111111111111111",
+          "expiry": "01/40"
+        },
+        {
+          "id": "card-fmt",
+          "ver": 1,
+          "type": "card",
+          "title": "card-fmt",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "number": "4111111111111111",
+          "expiry": "soon"
+        }
+      ],
+      "expected": {
+        "weak": [],
+        "common": [],
+        "reused": [
+          "k1",
+          "k2"
+        ],
+        "old": [],
+        "insecure": [],
+        "duplicates": [],
+        "no2fa": [],
+        "cardsExpired": [
+          "card-old"
+        ],
+        "cardsSoon": [
+          "card-soon"
+        ],
+        "cardsInvalid": [
+          "card-bad",
+          "card-fmt"
+        ],
+        "sshUnprotected": [],
+        "score": 29
+      }
+    },
+    {
+      "name": "ssh keys",
+      "entries": [
+        {
+          "id": "ssh-open",
+          "ver": 1,
+          "type": "ssh",
+          "title": "ssh-open",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "privateKey": "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\n"
+        },
+        {
+          "id": "ssh-locked",
+          "ver": 1,
+          "type": "ssh",
+          "title": "ssh-locked",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "privateKey": "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: aes256-cbc\n"
+        },
+        {
+          "id": "ssh-junk",
+          "ver": 1,
+          "type": "ssh",
+          "title": "ssh-junk",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "privateKey": "not a key"
+        },
+        {
+          "id": "ssh-phrase",
+          "ver": 1,
+          "type": "ssh",
+          "title": "ssh-phrase",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "privateKey": "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\n",
+          "passphrase": "x"
+        },
+        {
+          "id": "ssh-empty",
+          "ver": 1,
+          "type": "ssh",
+          "title": "ssh-empty",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": []
+        }
+      ],
+      "expected": {
+        "weak": [],
+        "common": [],
+        "reused": [],
+        "old": [],
+        "insecure": [],
+        "duplicates": [],
+        "no2fa": [],
+        "cardsExpired": [],
+        "cardsSoon": [],
+        "cardsInvalid": [],
+        "sshUnprotected": [
+          "ssh-open",
+          "ssh-junk"
+        ],
+        "score": 60
+      }
+    },
+    {
+      "name": "empty",
+      "entries": [],
+      "expected": {
+        "weak": [],
+        "common": [],
+        "reused": [],
+        "old": [],
+        "insecure": [],
+        "duplicates": [],
+        "no2fa": [],
+        "cardsExpired": [],
+        "cardsSoon": [],
+        "cardsInvalid": [],
+        "sshUnprotected": [],
+        "score": 100
+      }
+    },
+    {
+      "name": "secret-less",
+      "entries": [
+        {
+          "id": "x",
+          "ver": 1,
+          "type": "login",
+          "title": "x",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "site": "https://x.example",
+          "username": "u"
+        },
+        {
+          "id": "y",
+          "ver": 1,
+          "type": "note",
+          "title": "y",
+          "tags": [],
+          "favorite": false,
+          "created": 1759924800000,
+          "updated": 1794398400000,
+          "history": [],
+          "notes": "x"
+        }
+      ],
+      "expected": {
+        "weak": [],
+        "common": [],
+        "reused": [],
+        "old": [],
+        "insecure": [],
+        "duplicates": [],
+        "no2fa": [],
+        "cardsExpired": [],
+        "cardsSoon": [],
+        "cardsInvalid": [],
+        "sshUnprotected": [],
+        "score": 100
+      }
+    }
+  ]
+}

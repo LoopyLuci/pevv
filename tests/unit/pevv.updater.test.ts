@@ -4,7 +4,7 @@ import {
   type UpdateCtx, type UpdateInfo, type UpdateIpc, type UpdateMode,
 } from '@/pevv/desktop/updater';
 import { PSTR } from '@/pevv/i18n';
-import { DEFAULT_PREFS } from '@/pevv/store';
+import { DEFAULT_PREFS, usePevv } from '@/pevv/store';
 
 const INFO: UpdateInfo = { version: '0.3.0', current: '0.2.0', notes: 'Fixes' };
 
@@ -174,6 +174,23 @@ describe('updater flow', () => {
     on = false;
     await vi.advanceTimersByTimeAsync(3000);
     expect(sh.count('update_check')).toBe(2);
+    stop();
+  });
+
+  it('tells the shell to install on quit only in the silent mode, and follows the setting', async () => {
+    vi.useFakeTimers();
+    const sh = new FakeShell();
+    let mode: UpdateMode = 'install';
+    const c = { ...ctx('manual'), mode: () => mode };
+    const quitArgs: unknown[] = [];
+    const inv = sh.invoke.bind(sh);
+    sh.invoke = (async (cmd: string, args?: Record<string, unknown>) => { if (cmd === 'update_set_quit_install') quitArgs.push(args); return inv(cmd); }) as UpdateIpc['invoke'];
+    const stop = startUpdater(sh, () => true, 1000, c);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(quitArgs).toEqual([{ on: true }]);
+    mode = 'download';
+    usePevv.setState({ prefs: { ...usePevv.getState().prefs, updateMode: 'download' } });
+    expect(quitArgs).toEqual([{ on: true }, { on: false }]);
     stop();
   });
 

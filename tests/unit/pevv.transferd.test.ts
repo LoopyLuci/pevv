@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  EVENT, chooseLane, pullStaged, refreshStatus, revokePeer, setEnabled, startTransferd, useTransferd, type TransferdIpc, type TransferdStatus,
+  EVENT, chooseLane, joinFromInvite, pullStaged, refreshStatus, resetRosterMemo, revokePeer, setEnabled, startTransferd, syncRoster, useTransferd, type TransferdIpc, type TransferdStatus,
 } from '@/pevv/desktop/transferd';
-import { VAULT_FORMAT, type VaultFile } from '@/pevv/model';
+import type { RosterView } from '@/pevv/desktop/transferd-roster';
+import { VAULT_FORMAT, type DeviceNode, type VaultDevice, type VaultFile } from '@/pevv/model';
 import { PSTR } from '@/pevv/i18n';
 
 function file(id: string, rev: number): VaultFile {
@@ -186,6 +187,112 @@ describe('removing a peer', () => {
     const rotate = vi.fn(async () => 1);
     await expect(revokePeer(shell, NODE, rotate)).rejects.toBe('bad-node-id');
     expect(rotate).not.toHaveBeenCalled();
+  });
+});
+
+describe('first copy on an empty device', () => {
+  it('installs the staged file as the first copy and mirrors it to the vault file', async () => {
+    const shell = new FakeShell();
+    shell.staged = JSON.stringify(file('v', 4));
+    const adopt = vi.fn(async () => true);
+    const reconcile = vi.fn(async () => true);
+    expect(await pullStaged(shell, { reconcileRemote: reconcile, hasFile: () => false, adoptRemote: adopt })).toBe(true);
+    expect(adopt).toHaveBeenCalledTimes(1);
+    expect(reconcile).not.toHaveBeenCalled();
+    const w = shell.calls.find((c) => c.cmd === 'vault_write');
+    expect(w?.args?.expectedRev).toBeNull();
+    expect(JSON.parse(w!.args!.json as string).rev).toBe(4);
+  });
+
+  it('does not write the vault file when the copy was refused', async () => {
+    const shell = new FakeShell();
+    shell.staged = JSON.stringify(file('v', 4));
+    const adopt = vi.fn(async () => false);
+    expect(await pullStaged(shell, { reconcileRemote: vi.fn(), hasFile: () => false, adoptRemote: adopt })).toBe(false);
+    expect(shell.count('vault_write')).toBe(0);
+  });
+
+  it('a device that already has a vault merges instead of adopting', async () => {
+    const shell = new FakeShell();
+    shell.staged = JSON.stringify(file('v', 4));
+    const adopt = vi.fn(async () => true);
+    const reconcile = vi.fn(async () => true);
+    await pullStaged(shell, { reconcileRemote: reconcile, hasFile: () => true, adoptRemote: adopt });
+    expect(adopt).not.toHaveBeenCalled();
+    expect(reconcile).toHaveBeenCalledTimes(1);
+  });
+
+  it('joinFromInvite switches the transport on, joins and returns the six words', async () => {
+    const shell = new FakeShell();
+    shell.st = status({ enabled: false, running: false });
+    const base = shell.invoke.bind(shell);
+    shell.invoke = (async <T,>(cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'transport_join') { shell.calls.push({ cmd, args }); return { nodeId: NODE, sas: ['a', 'b', 'c', 'd', 'e', 'f'] } as T; }
+      return base<T>(cmd, args);
+    }) as typeof shell.invoke;
+    const r = await joinFromInvite(shell, { id: 'dev-1', name: 'Laptop' }, '  tdov2:abc  ');
+    expect(r.sas).toHaveLength(6);
+    expect(shell.count('transport_enable')).toBe(1);
+    expect(shell.calls.find((c) => c.cmd === 'transport_join')?.args).toEqual({ invite: 'tdov2:abc', name: 'Laptop' });
+  });
+});
+
+describe('roster binding', () => {
+  const other = 'b'.repeat(64);
+  const fp = 'c'.repeat(64);
+  const rosterOf = (devices: VaultDevice[], revoked: string[] = []): RosterView => ({ devices, revoked, selfId: 'dev-1' });
+  const dev = (id: string, node?: DeviceNode): VaultDevice => ({ id, name: id, kind: 'desktop', agent: 'PEVV', added: 1, seen: 1, ...(node ? { node } : {}) }) as VaultDevice;
+
+  it('publishes this device node once, then sends the bound devices and revoked ids to the shell', async () => {
+    resetRosterMemo();
+    const shell = new FakeShell();
+    shell.st = status({ nodeFp: fp });
+    useTransferd.setState({ status: shell.st });
+    const node = { id: other, fp, at: 1, via: 'roster' as const };
+    let devices = [dev('dev-1'), dev('dev-2', node)];
+    const bind = vi.fn(async (n: DeviceNode) => { devices = [dev('dev-1', n), dev('dev-2', node)]; return true; });
+    const store = { roster: () => rosterOf(devices, ['gone']), bindDeviceNode: bind };
+    expect(await syncRoster(shell, store, 5)).toBe(true);
+    expect(bind).toHaveBeenCalledTimes(1);
+    expect(bind.mock.calls[0]![0]).toMatchObject({ id: NODE, fp, via: 'roster', at: 5 });
+    const c = shell.calls.find((x) => x.cmd === 'transport_roster_sync');
+    expect(c?.args).toEqual({ devices: [{ device: 'dev-2', name: 'dev-2', nodeId: other, fp }], revoked: ['gone'] });
+    // Nothing changed: nothing is sent again, nothing is published again.
+    expect(await syncRoster(shell, store, 6)).toBe(false);
+    expect(shell.count('transport_roster_sync')).toBe(1);
+    expect(bind).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing while locked or while the transport is off', async () => {
+    resetRosterMemo();
+    const shell = new FakeShell();
+    useTransferd.setState({ status: status() });
+    expect(await syncRoster(shell, { roster: () => null })).toBe(false);
+    useTransferd.setState({ status: status({ running: false }) });
+    expect(await syncRoster(shell, { roster: () => rosterOf([dev('dev-1')]) })).toBe(false);
+    expect(shell.count('transport_roster_sync')).toBe(0);
+  });
+
+  it('removing a bound peer revokes the device too and rotates exactly once', async () => {
+    const shell = new FakeShell();
+    const order: string[] = [];
+    const orig = shell.invoke.bind(shell);
+    shell.invoke = (async <T,>(cmd: string, args?: Record<string, unknown>) => { order.push(cmd); return orig<T>(cmd, args); }) as typeof shell.invoke;
+    const rotate = vi.fn(async () => { order.push('rotate'); return 1; });
+    const revokeDevice = vi.fn(async () => { order.push('roster-revoke'); });
+    await revokePeer(shell, NODE, rotate, { deviceId: 'dev-2', revokeDevice });
+    expect(order).toEqual(['transport_peer_revoke', 'roster-revoke', 'rotate']);
+    expect(revokeDevice).toHaveBeenCalledWith('dev-2');
+    expect(rotate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed roster revoke stops before the rotation; revoking this device itself is ignored', async () => {
+    const shell = new FakeShell();
+    const rotate = vi.fn(async () => 1);
+    await expect(revokePeer(shell, NODE, rotate, { deviceId: 'dev-2', revokeDevice: async () => { throw new Error('vault-locked'); } })).rejects.toThrow('vault-locked');
+    expect(rotate).not.toHaveBeenCalled();
+    await revokePeer(shell, NODE, rotate, { deviceId: 'dev-1', revokeDevice: async () => { throw new Error('device-self'); } });
+    expect(rotate).toHaveBeenCalledTimes(1);
   });
 });
 

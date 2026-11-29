@@ -4,10 +4,11 @@ import jsQR from 'jsqr';
 import { syncEnabled } from '../host/cloud';
 import { usePT } from '../i18n';
 import { FrameAssembler, packVault, parseScan, unpackFrames, QR_HOLD_MS } from '../qr';
+import { decodeQrFiles } from '../qrsheet';
 import {
   clearHandoff, confirmPasswordForQr, consumePendingQr, dismissQrWait, installVaultCopy, openVault, publishHandoff, rememberQrToken, usePevv,
 } from '../store';
-import { ErrorLine, QrCode, btn, btnPrimary, input, label } from './common';
+import { ErrorLine, QrCode, QrSaveButton, btn, btnPrimary, input, label } from './common';
 
 type Detector = { detect: (src: CanvasImageSource) => Promise<{ rawValue?: string }[]> };
 
@@ -25,6 +26,14 @@ async function openCamera(): Promise<MediaStream> {
   } catch {
     return await md.getUserMedia({ video: true, audio: false });
   }
+}
+
+/** True when the camera track has a light that the browser lets a page switch on (Chrome on Android, mostly). */
+export function torchSupported(track: MediaStreamTrack | undefined): boolean {
+  try {
+    const caps = track?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+    return !!caps && 'torch' in caps && caps.torch !== false;
+  } catch { return false; }
 }
 
 export function QrMove() {
@@ -124,7 +133,7 @@ function QrSharePanel({ onClose }: { onClose: () => void }) {
         <p className="text-xs text-accent-gold">{t('qrAnyone', { n: left })}</p>
         {url && (
           <div className="flex flex-col items-center gap-2">
-            <QrCode text={url} size={320} testId="pevv-qr-image" />
+            <QrCode text={url} size={320} testId="pevv-qr-image" saveAs="handoff" />
             <p className="text-center text-xs text-ink-secondary">{t('qrCameraHint')}</p>
           </div>
         )}
@@ -178,6 +187,7 @@ function FrameReel({ frames }: { frames: string[] }) {
     <div className="flex flex-col items-center gap-2">
       <QrCode text={text} size={320} testId="pevv-qr-frame" />
       <p className="font-mono text-xs text-cyan-100" data-testid="pevv-qr-frame-n">{t('qrFrame', { i: i + 1, n: frames.length })}</p>
+      <QrSaveButton texts={frames} kind="vault" />
       {frames.length > 1 && (
         <div className="flex gap-2">
           <button type="button" className={btn} onClick={() => setPause((v) => !v)} data-testid="pevv-qr-pause">{pause ? t('qrResume') : t('qrPause')}</button>
@@ -209,6 +219,7 @@ export function QrScanBox() {
       )}
       {camError && <p className="mt-2 text-xs text-accent-gold">{t('qrCameraOff')}</p>}
       <PhotoFallback onDone={() => setScanning(false)} />
+      <FileLoad onProgress={setProgress} onDone={() => setScanning(false)} />
       <ErrorLine />
     </div>
   );
@@ -288,6 +299,9 @@ function Scanner({ onProgress, onCameraError, onDone }: { onProgress: (p: { got:
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewRef = useRef<HTMLCanvasElement>(null);
   const [needTap, setNeedTap] = useState(false);
+  const [hasTorch, setHasTorch] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const trackRef = useRef<MediaStreamTrack | null>(null);
   const onCameraErrorRef = useRef(onCameraError);
   onCameraErrorRef.current = onCameraError;
   const accept = useFrameSink(onProgress, onDone);
@@ -344,7 +358,9 @@ function Scanner({ onProgress, onCameraError, onDone }: { onProgress: (p: { got:
       if (stop || !videoRef.current) { stream.getTracks().forEach((tr) => tr.stop()); return; }
       video.srcObject = stream;
       // Continuous autofocus where the browser allows it, so a blurred frame recovers by itself.
-      try { await stream.getVideoTracks()[0]?.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }); } catch { /* not supported */ }
+      const track = stream.getVideoTracks()[0];
+      try { await track?.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }); } catch { /* not supported */ }
+      if (track && torchSupported(track)) { trackRef.current = track; setHasTorch(true); }
       const play = async () => {
         try { await video.play(); setNeedTap(false); } catch { if (!stop) setNeedTap(true); }
       };
@@ -356,9 +372,17 @@ function Scanner({ onProgress, onCameraError, onDone }: { onProgress: (p: { got:
       stop = true;
       window.clearTimeout(timer);
       stream?.getTracks().forEach((tr) => tr.stop());
+      trackRef.current = null;
       video.srcObject = null;
     };
   }, []);
+  const toggleTorch = async () => {
+    const next = !torchOn;
+    try {
+      await trackRef.current?.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] });
+      setTorchOn(next);
+    } catch { setHasTorch(false); }
+  };
   return (
     <div className="mt-2">
       <video
@@ -370,6 +394,12 @@ function Scanner({ onProgress, onCameraError, onDone }: { onProgress: (p: { got:
         style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' }}
       />
       <canvas ref={viewRef} className="aspect-square w-full max-w-xs rounded-md bg-black" aria-label="Camera" />
+      <p className="mt-2 text-xs text-ink-secondary" data-testid="pevv-qr-lowlight">{t('qrLowLight')}</p>
+      {hasTorch && (
+        <button type="button" className={`${btn} mt-2 min-h-11`} aria-pressed={torchOn} data-testid="pevv-qr-torch" onClick={() => { void toggleTorch(); }}>
+          {torchOn ? t('qrTorchOff') : t('qrTorchOn')}
+        </button>
+      )}
       {needTap && (
         <button type="button" className={`${btnPrimary} mt-2 min-h-11`} onClick={() => { const v = videoRef.current; if (!v) return; v.muted = true; void v.play().then(() => setNeedTap(false), () => setNeedTap(true)); }}>
           {t('qrScan')}
@@ -406,5 +436,68 @@ function PhotoFallback({ onDone }: { onDone: () => void }) {
         }
       }} />
     </label>
+  );
+}
+
+/**
+ * Load saved QR images (a sheet saved by PEVV, screenshots, photos) or a ZIP of them, by picking files or dropping
+ * them here. Every code in every image is read; sequence frames are collected in any order.
+ */
+export function QrImagesLoad({ onTexts, testId = 'pevv-qr-files' }: { onTexts: (texts: string[]) => void | Promise<void>; testId?: string }) {
+  const { t } = usePT();
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const take = async (list: FileList | File[] | null | undefined) => {
+    const files = list ? Array.from(list) : [];
+    if (!files.length) return;
+    setBusy(true);
+    try { await onTexts(await decodeQrFiles(files)); } catch (e) {
+      usePevv.setState({ error: (e as Error).message });
+    } finally { setBusy(false); }
+  };
+  return (
+    <div
+      className={`mt-2 flex flex-col gap-1 rounded-md border border-dashed p-2 text-xs text-ink-secondary ${over ? 'border-accent-cyan bg-accent-cyan/10' : 'border-cyan-500/30'}`}
+      data-testid={`${testId}-drop`}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files); }}
+    >
+      <span className="font-medium text-cyan-50">{t('qrLoad')}</span>
+      <span>{t('qrLoadHint')}</span>
+      <input
+        type="file"
+        multiple
+        accept="image/*,.zip,application/zip"
+        className="text-xs"
+        disabled={busy}
+        aria-label={t('qrLoad')}
+        data-testid={testId}
+        onChange={(e) => { const files = e.target.files ? Array.from(e.target.files) : []; e.target.value = ''; void take(files); }}
+      />
+      <span className="text-[0.62rem] text-ink-muted">{t('qrLoadDrop')}</span>
+    </div>
+  );
+}
+
+function FileLoad({ onProgress, onDone }: { onProgress: (p: { got: number; need: number }) => void; onDone: () => void }) {
+  const accept = useFrameSink(onProgress, onDone);
+  return (
+    <QrImagesLoad onTexts={async (texts) => {
+      // Frames of one vault must all be there: say so up front instead of installing nothing quietly.
+      const asm = new FrameAssembler();
+      let partial: { got: number; need: number; complete: boolean } | null = null;
+      for (const text of texts) {
+        const hit = parseScan(text);
+        if (hit?.kind === 'frame') partial = asm.add(hit.frame);
+      }
+      if (partial && !partial.complete) {
+        onProgress({ got: partial.got, need: partial.need });
+        usePevv.setState({ error: 'qr-incomplete' });
+        return;
+      }
+      usePevv.setState({ error: null });
+      for (const text of texts) await accept(text);
+    }} />
   );
 }

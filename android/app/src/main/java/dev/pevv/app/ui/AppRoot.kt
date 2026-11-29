@@ -20,6 +20,9 @@ sealed interface Route {
     data class Sub(val which: SettingsRoute) : Route
     data object Share : Route
     data object Scan : Route
+    data object Health : Route
+    data object Activity : Route
+    data object Folders : Route
 }
 
 /** What the activity shows for the current vault state. Navigation inside the unlocked vault is a plain back stack. */
@@ -46,7 +49,8 @@ private fun UnlockedHost() {
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     BackHandler(enabled = stack.size > 1) { pop() }
     when (top) {
-        Route.List -> ItemListScreen(onOpen = { push(Route.Detail(it)) }, onNew = { push(Route.Edit(null, it)) }, onSettings = { push(Route.Settings) }, onGenerator = { push(Route.Generator) })
+        Route.List -> ItemListScreen(onOpen = { push(Route.Detail(it)) }, onNew = { push(Route.Edit(null, it)) }, onSettings = { push(Route.Settings) }, onGenerator = { push(Route.Generator) },
+            onHealth = { push(Route.Health) }, onActivity = { push(Route.Activity) }, onFolders = { push(Route.Folders) })
         is Route.Detail -> ItemDetailScreen(top.id, onBack = ::pop, onEdit = { push(Route.Edit(top.id, "")) })
         is Route.Edit -> ItemEditScreen(top.id, top.type, onDone = { id -> pop(); if (top.id == null && id != null) push(Route.Detail(id)) }, onBack = ::pop)
         Route.Generator -> GeneratorScreen(::pop)
@@ -62,5 +66,8 @@ private fun UnlockedHost() {
         }
         Route.Share -> ShareVaultScreen(::pop)
         Route.Scan -> ScanScreen(::pop)
+        Route.Health -> HealthScreen(::pop, onOpen = { push(Route.Detail(it)) })
+        Route.Activity -> ActivityScreen(::pop, onOpen = { push(Route.Detail(it)) })
+        Route.Folders -> FoldersScreen(::pop)
     }
 }

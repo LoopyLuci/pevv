@@ -187,3 +187,71 @@ async fn disabled_by_default_and_creates_nothing() {
     assert!(matches!(r, Err(pevv_transport::Error::Disabled)));
     assert!(!dir.path().join("x").exists());
 }
+
+/// Phase 4 over the real overlay: an empty node joins through an invite, the six words match, the
+/// person approves, and the sealed vault (many chunks) arrives; then the roster binds the node
+/// and revoking its roster device cuts it off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_empty_node_bootstraps_a_multi_chunk_vault_then_roster_bind_and_revoke() {
+    use pevv_transport::roster::{derive, RosterEntry};
+
+    let dir = tempfile::tempdir().unwrap();
+    // ~3 MiB of "ciphertext": 48 chunks of 64 KiB.
+    let vault: Vec<u8> = (0..3 * 1024 * 1024u32 + 5)
+        .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
+        .collect();
+    let store_a = Arc::new(MemoryStore::new("vault-1", "dev-a"));
+    store_a.write_local(7, &vault);
+    let store_b = Arc::new(MemoryStore::new("", "dev-b"));
+    let a = start(dir.path(), "a", true, store_a.clone()).await;
+    let b = start(dir.path(), "b", false, store_b.clone()).await;
+
+    let mut a_events = a.events();
+    let invite = a.invite_create(120).expect("invite");
+    let info = b.invite_accept(&invite, Some("A".into())).await.unwrap();
+    let (joiner, words) = next_pair_request(&mut a_events).await;
+    assert_eq!(joiner, b.node_id());
+    assert_eq!(info.sas, words, "the same six words on both screens");
+
+    // Before the person approves, the empty device gets nothing.
+    assert!(b.bootstrap_from(&a.node_id()).await.is_err());
+    assert!(store_b.current().is_none());
+    a.confirm_pairing(&b.node_id(), true).await.unwrap();
+
+    let report = b.bootstrap_from(&a.node_id()).await.expect("bootstrap");
+    assert_eq!(report.bootstrapped.as_ref().map(|h| h.rev), Some(7));
+    assert_eq!(store_b.vault_id(), "vault-1");
+    assert_eq!(
+        store_b.current().unwrap(),
+        vault,
+        "ciphertext, byte for byte"
+    );
+    assert_eq!(store_a.head(), store_b.head());
+
+    // Roster: B publishes its node binding, A binds it by node id and fingerprint.
+    let entries = vec![RosterEntry {
+        device: "dev-b".into(),
+        name: "B".into(),
+        node_id: b.node_id(),
+        fp: b.key_fingerprint_hex(),
+    }];
+    let d = derive(&entries, &[], &a.node_id());
+    assert_eq!(d.allow(), vec![b.node_id()]);
+    assert_eq!(d.bindings[0].fp, b.key_fingerprint_hex());
+    a.set_allow(d.allow()).await.unwrap();
+    assert!(a.sync_with(&b.node_id()).await.is_ok(), "still synced");
+
+    // Revoking the roster device cuts the transport peer too.
+    let d = derive(&entries, &["dev-b".to_string()], &a.node_id());
+    assert_eq!(d.revoked_nodes, vec![b.node_id()]);
+    assert!(d.allow().is_empty());
+    for n in &d.revoked_nodes {
+        a.revoke(n, 8).await.unwrap();
+    }
+    a.set_allow(d.allow()).await.unwrap();
+    assert!(b.sync_with(&a.node_id()).await.is_err(), "B is refused");
+    assert!(a.sync_with(&b.node_id()).await.is_err());
+
+    a.shutdown();
+    b.shutdown();
+}

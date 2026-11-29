@@ -15,6 +15,7 @@ import { UsbKeyReader } from './UsbViews';
 import { ErrorLine, StrengthMeter, btn, btnPrimary, input, label, readFileText } from './common';
 import { QrScanBox, QrShareButton } from './QrShare';
 import { PevvBrand } from '../brand/PevvLogo';
+import { TransferdJoinCard } from '../desktop/TransferdPanel';
 import { unlockVaultBio, vaultBioEnrolled } from '../deviceBio';
 
 function Shell({ title, children, testId }: { title: string; children: React.ReactNode; testId: string }) {
@@ -121,6 +122,7 @@ function HaveVault() {
     <div className="flex flex-col gap-3">
       <p className="text-sm text-ink-secondary">{t(inDesktopApp() ? 'haveIntroDesktop' : 'haveIntro')}</p>
       <QrScanBox />
+      {inDesktopApp() && <TransferdJoinCard />}
       <div className="rounded-md border border-space-border p-3">
         <h3 className="text-sm font-medium text-cyan-50">{t('fromFile')}</h3>
         <p className="mt-1 text-xs text-ink-secondary">{t('fromFileBody')}</p>

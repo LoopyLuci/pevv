@@ -71,6 +71,7 @@ fun errorString(ctx: Context, e: Throwable): String {
             "no-usb-slot" -> R.string.err_no_usb_slot
             "device-revoked" -> R.string.err_device_revoked
             "locked" -> R.string.err_locked
+            "folder-name" -> R.string.err_folder_name
             else -> R.string.err_generic
         }
         is DecryptError -> R.string.err_wrong_secret
@@ -84,6 +85,10 @@ fun errorString(ctx: Context, e: Throwable): String {
             "qr-nosync", "not-configured" -> R.string.err_no_sync
             "offline" -> R.string.err_offline
             "rate-limited" -> R.string.err_rate_limited_server
+            "not-set-up" -> R.string.sync_err_not_set_up
+            "anon-disabled" -> R.string.err_anon_disabled
+            "sync-url-invalid" -> R.string.sync_server_bad_url
+            "sync-key-invalid" -> R.string.sync_server_bad_key
             else -> R.string.err_sync_failed
         }
         is IllegalArgumentException -> return e.message?.takeIf { it.length < 140 && !it.contains("key", true) } ?: ctx.getString(R.string.err_generic)

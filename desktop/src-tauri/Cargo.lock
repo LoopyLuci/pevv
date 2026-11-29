@@ -107,7 +107,7 @@ dependencies = [
  "objc2-foundation",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -1196,7 +1196,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1412,7 +1412,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3500,7 +3500,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.45.0",
 ]
 
 [[package]]
@@ -4133,7 +4133,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "relayd"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "bincode",
  "blake3",
@@ -4203,7 +4203,7 @@ dependencies = [
 [[package]]
 name = "ring-channel"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "bytes",
  "libc",
@@ -4268,7 +4268,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4324,7 +4324,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5471,10 +5471,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5814,7 +5814,7 @@ dependencies = [
 [[package]]
 name = "transferd-core"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "async-trait",
  "bincode",
@@ -5836,7 +5836,7 @@ dependencies = [
 [[package]]
 name = "transferd-crypto"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "aes-gcm",
  "bincode",
@@ -5862,7 +5862,7 @@ dependencies = [
 [[package]]
 name = "transferd-dns"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "rustls",
  "thiserror 2.0.21",
@@ -5875,7 +5875,7 @@ dependencies = [
 [[package]]
 name = "transferd-overlay"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -6451,7 +6451,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6877,7 +6877,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -152,6 +152,7 @@ fun SettingsScreen(onBack: () -> Unit, onShare: () -> Unit, onRoute: (SettingsRo
             if (Build.VERSION.SDK_INT >= 34) SecondaryButton(stringResource(R.string.setup_passkeys), {
                 try { ctx.startActivity(Intent("android.settings.CREDENTIAL_PROVIDER").setData(Uri.parse("package:${ctx.packageName}"))) } catch (_: Exception) { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
             }) else Text(stringResource(R.string.passkeys_need_14), style = MaterialTheme.typography.bodySmall)
+            ThemeSection()
             Text(stringResource(R.string.language))
             Choice(listOf(stringResource(R.string.lang_system) to 0, "English" to 1, "Español" to 2), when (lang) { "en" -> 1; "es" -> 2; else -> 0 }) {
                 lang = when (it) { 1 -> "en"; 2 -> "es"; else -> "" }
@@ -360,6 +361,7 @@ fun FactorsScreen(onBack: () -> Unit) {
                     val cfg = TotpConfig(secret!!)
                     Text(secret!!.chunked(4).joinToString(" "), style = MaterialTheme.typography.titleMedium)
                     QrImage(Totp.otpauthUri(cfg, "vault"), stringResource(R.string.totp_qr_desc), 480)
+                    SaveQrButton(listOf(Totp.otpauthUri(cfg, "vault")), "totp", stringResource(R.string.qr_save_warn_totp), confirmFirst = true)
                     TextButton(onClick = { copySecret(ctx, "secret", secret!!) }) { Text(stringResource(R.string.copy)) }
                     OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text(stringResource(R.string.auth_code)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -403,6 +405,10 @@ fun FactorsScreen(onBack: () -> Unit) {
                 }, enabled = !op.busy)
                 Text(stringResource(R.string.passkey_prf_note), style = MaterialTheme.typography.bodySmall)
             } else Text(stringResource(R.string.passkey_needs_rpid), style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            DotenvExportSection()
+            HorizontalDivider()
+            CsvExportSection()
             if (op.busy) Busy(stringResource(R.string.working))
             op.message?.let { Done(it) }
             op.error?.let { Text(errorText(it), color = MaterialTheme.colorScheme.error) }
@@ -424,7 +430,7 @@ fun SyncScreen(onBack: () -> Unit) {
     val run = op.runner()
     Scaffold(topBar = { BackBar(stringResource(R.string.sec_sync), onBack) }) { pad ->
         Page(Modifier.padding(pad)) {
-            if (!SyncConfig.configured) { InfoCard(stringResource(R.string.sync_not_configured)); return@Page }
+            if (!SyncConfig.configured) { InfoCard(stringResource(R.string.sync_not_configured)); SyncServerForm(); return@Page }
             InfoCard(stringResource(R.string.sync_body))
             val acc = sync.account
             if (acc == null) SignInForm(onBack = onBack) else {
@@ -439,6 +445,7 @@ fun SyncScreen(onBack: () -> Unit) {
             }
             (ctl.syncRejection ?: sync.error)?.let { code -> Text(syncErrorText(code), color = MaterialTheme.colorScheme.error) }
             if (acc != null) SyncConflicts(ctl)
+            SyncServerForm()
             if (op.busy) Busy()
             op.error?.let { Text(errorText(it), color = MaterialTheme.colorScheme.error) }
         }
@@ -458,6 +465,8 @@ private fun syncErrorText(code: String): String = when (code) {
     "denied", "http-401", "http-403" -> stringResource(R.string.sync_err_denied)
     "rev-regressed" -> stringResource(R.string.sync_err_regress)
     "unknown" -> stringResource(R.string.sync_err_unknown)
+    "not-set-up" -> stringResource(R.string.sync_err_not_set_up)
+    "anon-disabled" -> stringResource(R.string.err_anon_disabled)
     else -> stringResource(R.string.sync_error, code)
 }
 

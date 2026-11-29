@@ -7,22 +7,27 @@
 //! sealed vault file: it carries ciphertext only.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite};
 
+use crate::boot::{BootGate, Part, DEFAULT_CHUNK, DEFAULT_DEADLINE};
 use crate::error::{Error, Result};
 use crate::policy::{decide, push_verdict, AllowList, Decision, Head, PushVerdict};
 use crate::psp::{
-    hash_hex, read_message, write_message, Announce, BlobHeader, ErrBody, Fetch, Hello, Message,
-    PushAck, PushHeader, PushResult, RosterHint, Want, PSP_VERSION,
+    hash_hex, read_message, write_message, Announce, BlobHeader, BootBegin, BootChunkHeader,
+    BootEnd, BootWant, ErrBody, Fetch, Hello, Message, PushAck, PushHeader, PushResult, RosterHint,
+    Want, CAP_BOOT, MAX_BOOT_CHUNK, PSP_VERSION,
 };
 use crate::store::{ApplyOutcome, VaultStore};
 
 /// Idle timeout for one read (doc: blob streams time out after 20 s without progress).
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
+
+mod boot_impl;
 
 /// Something the host may want to show or log. Never carries vault bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +78,39 @@ pub enum SyncEvent {
         /// Node ids removed.
         nodes: Vec<String>,
     },
+    /// The first copy of the vault is arriving on this (empty) device.
+    BootProgress {
+        /// Peer node id.
+        peer: String,
+        /// Bytes received so far.
+        have: u64,
+        /// Size of the whole file.
+        total: u64,
+    },
+    /// This empty device received, verified and took the first copy of the vault.
+    Bootstrapped {
+        /// Peer node id.
+        peer: String,
+        /// The head it now holds.
+        head: Head,
+        /// Size of the file.
+        bytes: u64,
+    },
+    /// This device sent the first copy of the vault to an approved new device.
+    BootSent {
+        /// Peer node id.
+        peer: String,
+        /// Size of the file.
+        bytes: u64,
+    },
+    /// A stream ended in an error (timeout, protocol or I/O failure, a caught panic). Never a
+    /// deliberate refusal, which is [`SyncEvent::Refused`].
+    Failed {
+        /// Peer node id.
+        peer: String,
+        /// Short reason, never vault bytes.
+        reason: String,
+    },
 }
 
 /// Receives events.
@@ -89,6 +127,10 @@ pub struct Report {
     pub fork: Option<(u64, bool)>,
     /// The answer to a PUSH we sent.
     pub push: Option<PushResult>,
+    /// Set when this empty device took the first copy of the vault.
+    pub bootstrapped: Option<Head>,
+    /// Set when we sent the first copy of the vault: its size in bytes.
+    pub boot_sent: Option<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -104,6 +146,10 @@ pub struct Engine {
     sink: EventSink,
     busy: Mutex<HashSet<(String, bool)>>,
     idle: Duration,
+    boot: BootGate,
+    boot_dir: Option<PathBuf>,
+    boot_chunk: usize,
+    boot_deadline: Duration,
 }
 
 struct BusyGuard<'a> {
@@ -130,6 +176,10 @@ impl Engine {
             sink,
             busy: Mutex::new(HashSet::new()),
             idle: IDLE_TIMEOUT,
+            boot: BootGate::new(),
+            boot_dir: None,
+            boot_chunk: DEFAULT_CHUNK,
+            boot_deadline: DEFAULT_DEADLINE,
         }
     }
 
@@ -258,7 +308,7 @@ impl Engine {
                 dev: self.store.device_id(),
                 rev: local.as_ref().map_or(0, |h| h.rev),
                 hash: local.as_ref().map(|h| h.hash.clone()).unwrap_or_default(),
-                caps: vec![],
+                caps: vec![CAP_BOOT.to_string()],
             }),
         )
         .await?;
@@ -272,6 +322,23 @@ impl Engine {
                 _ => return Err(Error::Protocol("expected HELLO first".into())),
             }
         };
+        // An empty device the person approved asks for the first copy of the vault.
+        if !initiator
+            && hello.vault.is_empty()
+            && !self.store.vault_id().is_empty()
+            && hello.caps.iter().any(|c| c == CAP_BOOT)
+        {
+            return match tokio::time::timeout(
+                self.boot_deadline,
+                self.serve_boot(peer, &mut io, &mut report),
+            )
+            .await
+            {
+                Ok(Ok(())) => Ok(report),
+                Ok(Err(e)) => Err(e),
+                Err(_) => Err(Error::Timeout),
+            };
+        }
         // R4: a different vault id is refused at HELLO.
         if hello.vault != self.store.vault_id() || hello.psp < 1 {
             return Err(self.deny(peer, &mut io, "vault-mismatch").await);
@@ -441,6 +508,14 @@ impl Engine {
                 Message::Bye => got_bye = true,
                 Message::Hello(_) => {
                     return Err(Error::Protocol("second HELLO".into()));
+                }
+                Message::BootWant(_)
+                | Message::BootBegin(_)
+                | Message::BootChunk(..)
+                | Message::BootEnd(_) => {
+                    return Err(Error::Protocol(
+                        "bootstrap message outside a bootstrap".into(),
+                    ));
                 }
                 Message::Unknown(_) => {}
             }

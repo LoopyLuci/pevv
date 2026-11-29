@@ -45,6 +45,18 @@ class AppPrefs(ctx: Context) {
         get() = sp.getString("lang", "") ?: ""
         set(v) = sp.edit().putString("lang", v).apply()
 
+    /** "system" (follow the phone), "light" or "dark". Only changes the look; QR codes stay black on white. */
+    var theme: String
+        get() = themeState.value
+        set(v) {
+            val c = if (v == "light" || v == "dark") v else "system"
+            sp.edit().putString("theme", c).apply()
+            themeState.value = c
+        }
+
+    /** The same choice as Compose state, so the whole UI re-themes the moment it changes. */
+    val themeState = androidx.compose.runtime.mutableStateOf(sp.getString("theme", "system")?.takeIf { it == "light" || it == "dark" } ?: "system")
+
     var customDeviceName: String
         get() = sp.getString("device_name", "") ?: ""
         set(v) = sp.edit().putString("device_name", Devices.cleanDeviceName(v)).apply()

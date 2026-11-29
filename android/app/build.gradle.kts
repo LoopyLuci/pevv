@@ -86,6 +86,9 @@ tasks.withType<Test>().configureEach {
     systemProperty("pevv.vectors", layout.projectDirectory.dir("src/test/resources/vectors").asFile.absolutePath)
     // The cross-client sync scenarios are shared with the TypeScript tests (tests/sync-scenarios at the repo root).
     systemProperty("pevv.scenarios", layout.projectDirectory.dir("../../tests/sync-scenarios").asFile.absolutePath)
+    // Vectors shared with the TypeScript tests (tests/shared at the repo root) and the word lists the health check reads.
+    systemProperty("pevv.shared", layout.projectDirectory.dir("../../tests/shared").asFile.absolutePath)
+    systemProperty("pevv.assets", layout.projectDirectory.dir("src/main/assets").asFile.absolutePath)
     // Set PEVV_WRITE_FIXTURES=1 to refresh the Kotlin-made fixture the TypeScript tests read back.
     environment("PEVV_WRITE_FIXTURES", System.getenv("PEVV_WRITE_FIXTURES") ?: "")
 }

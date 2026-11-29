@@ -84,6 +84,9 @@ object QrEncode {
 
     fun version(text: String): Int = code(text).version.versionNumber
 
+    /** The module matrix (no quiet zone) of the code for [text], as the screen draws it. */
+    fun matrix(text: String): com.google.zxing.qrcode.encoder.ByteMatrix = code(text).matrix
+
     /** Side in pixels and ARGB pixels (opaque black / white) at the largest whole-pixel module size within [targetPx]. */
     fun render(text: String, targetPx: Int): Pair<Int, IntArray> {
         val m = code(text).matrix

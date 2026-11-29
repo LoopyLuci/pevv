@@ -12,7 +12,7 @@ import { btn } from './common';
 const ERR_KEY: Record<SyncErrorCode, PKey> = {
   offline: 'syncErrOffline', 'rate-limited': 'syncErrRate', 'too-large': 'syncErrTooLarge', 'rejected-revoked': 'syncErrRevoked',
   'rejected-stale-key': 'syncErrStaleKey', 'rejected-key': 'syncErrKey', 'rejected-vault': 'syncErrVault', denied: 'syncErrDenied',
-  'rev-regressed': 'syncErrRegress', unknown: 'syncErrUnknown',
+  'rev-regressed': 'syncErrRegress', 'not-set-up': 'syncErrNotSetUp', unknown: 'syncErrUnknown',
 };
 
 const SECRET = /pass|key|pin|cvv|number|secret|totp|value/i;

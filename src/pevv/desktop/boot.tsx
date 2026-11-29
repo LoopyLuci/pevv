@@ -4,13 +4,14 @@
  * the Rust shell. See docs/PEVV_DESKTOP.md.
  */
 import '../../styles/globals.css';
+import { initTheme } from '../host/theme';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { seedDesktop, startDesktopBridge, type DesktopIpc } from './bridge';
 import { createNative } from './native';
 import { startLink } from './link';
 import { startTransferd } from './transferd';
-import { describeDevice, localDeviceId } from '../devices';
+import { asDevices, describeDevice, localDeviceId } from '../devices';
 import { startAutoType } from './autotypeHost';
 import { startCli } from './cli';
 import { startProvider } from './provider';
@@ -84,7 +85,18 @@ async function boot(): Promise<void> {
   // Direct device link (Transferd): a no-op until the person switches it on in Settings. A peer's file goes through the same merge as the cloud copy.
   await startTransferd(
     { invoke: (cmd, args) => invoke(cmd, args), listen: (event, fn) => listen(event, (e) => fn(e.payload as never)) },
-    { reconcileRemote: store.reconcileRemote, onVaultWrite: (fn) => store.onVaultWrite(() => fn()), device: () => ({ id: localDeviceId(), name: describeDevice().name }) },
+    {
+      reconcileRemote: store.reconcileRemote,
+      onVaultWrite: (fn) => store.onVaultWrite(() => fn()),
+      device: () => ({ id: localDeviceId(), name: describeDevice().name }),
+      hasFile: () => !!pevv.getState().file,
+      adoptRemote: store.adoptRemote,
+      roster: () => {
+        const m = pevv.getState().status === 'unlocked' ? pevv.getState().meta : null;
+        return m ? { devices: asDevices(m.devices), revoked: m.revokedDevices ?? [], selfId: localDeviceId() } : null;
+      },
+      bindDeviceNode: store.bindDeviceNode,
+    },
   );
   // Global-hotkey auto-type into other programs, and `pevv` (the command-line tool): both ask the unlocked vault here.
   const shell = { invoke: <T,>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args), listen: <P,>(event: string, fn: (payload: P) => void) => listen<P>(event, (e) => fn(e.payload)) };
@@ -116,6 +128,7 @@ async function boot(): Promise<void> {
   // Signed updates: checked on start and daily while Settings > Updates is on; always asks before installing.
   startUpdater(updateIpc);
   void initLocale();
+  initTheme();
   createRoot(document.getElementById('root')!).render(createElement(StrictMode, null, createElement(PevvStandalone)));
 }
 

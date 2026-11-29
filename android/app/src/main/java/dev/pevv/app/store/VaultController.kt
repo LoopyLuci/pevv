@@ -6,7 +6,11 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.pevv.app.core.Audit
+import dev.pevv.app.core.AuditRecord
 import dev.pevv.app.core.Crypto
+import dev.pevv.app.core.Folders
+import dev.pevv.app.core.PlainCsv
 import dev.pevv.app.core.DecryptError
 import dev.pevv.app.core.Devices
 import dev.pevv.app.core.Entry
@@ -89,6 +93,9 @@ class VaultController(
     var syncRejection by mutableStateOf<String?>(null); private set
     var needsUnlock by mutableStateOf(false); private set
 
+    /** The activity log of this device (newest first). Sealed with the vault key, never synced; empty while locked. */
+    var audit by mutableStateOf<List<AuditRecord>>(emptyList()); private set
+
     /** A message code the UI shows once (`device-revoked`, ...). */
     var notice by mutableStateOf<String?>(null)
 
@@ -153,6 +160,7 @@ class VaultController(
         if (f == null) {
             vaultPath.delete()
             basePath.delete(); prevPath.delete()
+            dir.listFiles { _, n -> n.startsWith("audit-") }?.forEach { it.delete() }
             staged = null; syncPending = false; resolved = emptyList(); needsUnlock = false
         } else {
             if (notify) syncPending = true
@@ -161,6 +169,47 @@ class VaultController(
             if (!tmp.renameTo(vaultPath)) { vaultPath.delete(); tmp.renameTo(vaultPath) }
         }
         if (notify) for (l in writeListeners.toList()) l(f)
+    }
+
+    /* ---------- activity log ---------- */
+
+    private var unlockKind = "unlock"
+    private val auditLock = Any()
+    private fun auditPath(id: String) = File(dir, "audit-$id.json")
+
+    private fun loadAudit() {
+        val f = file ?: return
+        val s = session ?: return
+        synchronized(auditLock) {
+            val p = auditPath(f.id)
+            audit = try {
+                if (p.exists()) Audit.open(s.raw, f.id, p.readText(Charsets.UTF_8)).take(Audit.MAX) else emptyList()
+            } catch (_: Exception) {
+                listOf(AuditRecord(clock(), "unlock", null, "previous activity log could not be read (reset)"))
+            }
+        }
+    }
+
+    /** Record an event. Never a secret value: the item id, the event name and a short detail. */
+    fun audit(ev: String, item: String? = null, detail: String? = null) {
+        val f = file ?: return
+        val s = session ?: return
+        synchronized(auditLock) {
+            val log = Audit.append(audit, Audit.record(clock(), ev, item, detail))
+            audit = log
+            try {
+                val tmp = File(dir, "audit.tmp")
+                tmp.writeText(Audit.seal(s.raw, f.id, log), Charsets.UTF_8)
+                val dest = auditPath(f.id)
+                if (!tmp.renameTo(dest)) { dest.delete(); tmp.renameTo(dest) }
+            } catch (_: Exception) { /* storage full: the log stays in memory until the next unlock */ }
+        }
+    }
+
+    fun clearAudit() {
+        val f = file ?: return
+        synchronized(auditLock) { auditPath(f.id).delete(); audit = emptyList() }
+        audit("folder", null, "activity log cleared")
     }
 
     private fun need(): Triple<VaultFile, Session, VaultMeta> {
@@ -241,6 +290,9 @@ class VaultController(
         revealUntil = System.currentTimeMillis() + prefs.revealReauthSeconds * 1000L
         changeStatus(Status.UNLOCKED)
         touch()
+        loadAudit()
+        audit(unlockKind)
+        unlockKind = "unlock"
         // A copy that arrived while locked is checked now, with the key in hand (after this call has released the lock).
         staged?.let { st ->
             staged = null
@@ -277,6 +329,7 @@ class VaultController(
         try {
             val s = VaultEngine.unlockWithUsbKey(f, text)
             recordLimiter("usb", true)
+            unlockKind = "unlock-usb-key"
             openSession(s, usbDone = true)
         } catch (e: DecryptError) {
             recordLimiter("usb", false)
@@ -287,6 +340,7 @@ class VaultController(
     suspend fun unlockPrf(credId: String, output: ByteArray) = serial {
         val f = file ?: throw UserError("no-vault")
         val s = VaultEngine.unlockWithPrf(f, credId, output)
+        unlockKind = "unlock-passkey"
         openSession(s, passkeyDone = true)
     }
 
@@ -338,6 +392,7 @@ class VaultController(
         pendingEntries = d.entries
         recoverySlot = slotId
         meta = d.meta; totp = d.totp; warnings = d.warnings
+        unlockKind = "unlock-recovery"
         changeStatus(Status.SET_PASSWORD)
     }
 
@@ -404,8 +459,10 @@ class VaultController(
 
     private fun lockNow() {
         lockRunnable?.let { main.removeCallbacks(it) }
+        if (status == Status.UNLOCKED) audit("lock")
         session?.end()
         session = null
+        audit = emptyList()
         entries = emptyList(); meta = null; totp = null; warnings = emptyList(); pending = Pending()
         pendingEntries = emptyList(); recoverySlot = null
         revealUntil = 0
@@ -482,6 +539,7 @@ class VaultController(
         adopt(nf, nm)
         entries = if (id != null) entries.map { if (it.id == id) e else it } else entries + e
         touch()
+        audit(if (id != null) "edit" else "create", e.id)
         e
     }
 
@@ -495,15 +553,18 @@ class VaultController(
         adopt(f, m)
         entries = entries + added
         touch()
+        audit("import", null, "${added.size} items")
         added.size
     }
 
     suspend fun deleteEntry(id: String) = serial {
         val (f, s, m) = need()
         val (nf, nm) = VaultEngine.removeEntry(f, s, m, id)
+        val title = entries.firstOrNull { it.id == id }?.title
         adopt(nf, nm)
         entries = entries.filter { it.id != id }
         touch()
+        audit("delete", null, title)
     }
 
     /** Edit fields, keeping the old secret values in the item's history. */
@@ -521,7 +582,41 @@ class VaultController(
         adopt(nf, nm)
     }
 
-    suspend fun addFolder(name: String) = updateMeta(mapOf("folders" to jstrs((meta!!.folders + name.trim().take(40)).distinct())))
+    /** Add a folder (1 to 40 characters, no "/"). Returns its name. */
+    suspend fun addFolder(name: String): String = serial {
+        val n = name.trim()
+        if (!Folders.valid(n)) throw UserError("folder-name")
+        val (f, s, m) = need()
+        if (n !in m.folders) {
+            writeMetaInner(f, s, m, mapOf("folders" to jstrs(Folders.sorted(m.folders + n))))
+            audit("folder", null, "+ $n")
+        }
+        n
+    }
+
+    private fun moveFolderItems(f: VaultFile, s: Session, m: VaultMeta, from: String, to: String?, folders: List<String>) {
+        val (nf, nm, moved) = Folders.move(f, s, m, entries, from, to, folders)
+        adopt(nf, nm)
+        val byId = moved.associateBy { it.id }
+        entries = entries.map { byId[it.id] ?: it }
+    }
+
+    suspend fun renameFolder(from: String, to: String) = serial {
+        val n = to.trim()
+        if (!Folders.valid(n)) throw UserError("folder-name")
+        val (f, s, m) = need()
+        moveFolderItems(f, s, m, from, n, Folders.sorted(m.folders.map { if (it == from) n else it }))
+        touch()
+        audit("folder", null, "$from → $n")
+    }
+
+    /** Delete a folder. Its items move out of it ("no folder"); they are never deleted. */
+    suspend fun deleteFolder(name: String) = serial {
+        val (f, s, m) = need()
+        moveFolderItems(f, s, m, name, null, m.folders.filter { it != name })
+        touch()
+        audit("folder", null, "− $name")
+    }
 
     /* ---------- account security ---------- */
 
@@ -532,12 +627,14 @@ class VaultController(
         val bumped = m.with(mapOf("trustEpoch" to jnum(SecondFactorTrust.epochOf(m) + 1)))
         val nf = VaultEngine.changePassword(f, s, bumped, next)
         adopt(nf, bumped)
+        audit("password-change")
     }
 
     suspend fun newRecoveryCodes(): List<String> = serial {
         val (f, s, m) = need()
         val (nf, codes) = VaultEngine.replaceRecoveryCodes(f, s, m)
         adopt(nf, m)
+        audit("recovery-new", null, "codes")
         codes
     }
 
@@ -545,6 +642,7 @@ class VaultController(
         val (f, s, m) = need()
         val (nf, key) = VaultEngine.replaceRecoveryKey(f, s, m)
         adopt(nf, m)
+        audit("recovery-new", null, "key")
         key
     }
 
@@ -555,6 +653,7 @@ class VaultController(
         totp = cfg
         // The caller just checked a code from the new authenticator on this device.
         if (cfg != null) trust.record(trustBinding(nf, nm, s), clock())
+        audit(if (cfg != null) "totp-on" else "totp-off")
     }
 
     /**
@@ -573,12 +672,14 @@ class VaultController(
         val nf = VaultEngine.saveMeta(f, s, nm)
         adopt(nf, nm)
         trust.record(trustBinding(nf, nm, s), clock())
+        audit("totp-recheck", null, freq.id)
     }
 
     suspend fun addUsbKey(name: String, unlock: Boolean): String = serial {
         val (f, s, m) = need()
         val (nf, nm, text) = VaultEngine.addUsbKey(f, s, m, name, unlock)
         adopt(nf, nm)
+        audit("usb-key-add", null, name.take(60))
         text
     }
 
@@ -586,6 +687,7 @@ class VaultController(
         val (f, s, m) = need()
         val (nf, nm) = VaultEngine.removeUsbKey(f, s, m, id)
         adopt(nf, nm)
+        audit("usb-key-remove")
     }
 
     suspend fun setRequireUsbKey(on: Boolean) = serial {
@@ -616,7 +718,28 @@ class VaultController(
 
     suspend fun exportPortable(password: String): String = serial {
         val (f, _, _) = need()
+        audit("export", null, "${entries.size} items")
         dev.pevv.app.core.Json.encode(VaultEngine.exportPortable(f, password))
+    }
+
+    /**
+     * Unencrypted CSV of every item. The master password is checked again every time (the reveal window does not count),
+     * because the file holds every secret in clear text. The caller shows the warning first.
+     */
+    suspend fun exportPlainCsv(password: String): String = serial {
+        val (f, _, _) = need()
+        guardLimiter("pw")
+        try { VaultEngine.unlockWithPassword(f, password).end(); recordLimiter("pw", true) } catch (e: DecryptError) { recordLimiter("pw", false); throw e }
+        audit("export-csv", null, "${entries.count { it.type != "passkey" }} items")
+        touch()
+        PlainCsv.export(entries)
+    }
+
+    /** The variables of one environment as `.env` text. */
+    fun exportDotenv(env: String): String {
+        need()
+        audit("export-env", null, env)
+        return PlainCsv.dotenv(entries, env)
     }
 
     suspend fun verifyExportRoundTrip(text: String, password: String) = serial { VaultEngine.openExport(text, password) }
@@ -777,6 +900,7 @@ class VaultController(
             val prev = m.devices.firstOrNull { it.id == prefs.deviceId }
             val mine = prefs.describeDevice(prev, tablet).copy(name = n)
             writeMetaInner(f, s, m, mapOf("devices" to Devices.devicesJson(Devices.mergeDevices(m.devices, listOf(mine)))))
+            audit("device-rename", null, n)
         }
     }
 
@@ -788,6 +912,7 @@ class VaultController(
         val devices = m.devices.filter { it.id != id }
         // Revoking a device also resets the "remembered" authenticator on every device.
         writeMetaInner(f, s, m, mapOf("devices" to Devices.devicesJson(devices), "revokedDevices" to jstrs(revoked), "trustEpoch" to jnum(SecondFactorTrust.epochOf(m) + 1)))
+        audit("device-revoke", null, id.take(8))
     }
 
     class RotateReport(val codes: List<String>, val recoveryKey: String?, val dropped: List<DroppedSlot>)
@@ -820,6 +945,7 @@ class VaultController(
         val d = VaultEngine.decryptAll(res.file, res.session)
         entries = d.entries; meta = d.meta; totp = d.totp; warnings = d.warnings
         for (l in keyListeners.toList()) l()
+        audit("key-rotate", null, "epoch ${res.file.keyEpoch}")
         RotateReport(codes, key, res.dropped)
     }
 

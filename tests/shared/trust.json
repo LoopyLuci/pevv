@@ -1,0 +1,83 @@
+{
+  "now": 1900000000000,
+  "cases": [
+    {
+      "freq": "login",
+      "verifiedAt": 1899999999000,
+      "fresh": false,
+      "note": "every login never trusts"
+    },
+    {
+      "freq": "login",
+      "verifiedAt": 1900000000000,
+      "fresh": false,
+      "note": "every login, just now"
+    },
+    {
+      "freq": "daily",
+      "verifiedAt": 1899996400000,
+      "fresh": true,
+      "note": "daily inside the window"
+    },
+    {
+      "freq": "daily",
+      "verifiedAt": 1899913600001,
+      "fresh": true,
+      "note": "daily one ms before the edge"
+    },
+    {
+      "freq": "daily",
+      "verifiedAt": 1899913600000,
+      "fresh": false,
+      "note": "daily at the edge"
+    },
+    {
+      "freq": "weekly",
+      "verifiedAt": 1899395200001,
+      "fresh": true,
+      "note": "weekly inside"
+    },
+    {
+      "freq": "weekly",
+      "verifiedAt": 1899395200000,
+      "fresh": false,
+      "note": "weekly at the edge"
+    },
+    {
+      "freq": "monthly",
+      "verifiedAt": 1897408000001,
+      "fresh": true,
+      "note": "monthly inside"
+    },
+    {
+      "freq": "monthly",
+      "verifiedAt": 1897408000000,
+      "fresh": false,
+      "note": "monthly at the edge"
+    },
+    {
+      "freq": "new-device",
+      "verifiedAt": 1865440000000,
+      "fresh": true,
+      "note": "new-device never expires"
+    },
+    {
+      "freq": "daily",
+      "verifiedAt": 1900000001000,
+      "fresh": false,
+      "note": "future timestamp is expired"
+    },
+    {
+      "freq": "new-device",
+      "verifiedAt": 1900000000001,
+      "fresh": false,
+      "note": "future timestamp is expired, new-device"
+    },
+    {
+      "freq": "daily",
+      "verifiedAt": 0,
+      "fresh": false,
+      "note": "zero timestamp"
+    }
+  ]
+}

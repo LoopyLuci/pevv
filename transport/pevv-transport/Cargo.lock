@@ -549,7 +549,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1223,7 +1223,7 @@ dependencies = [
 [[package]]
 name = "relayd"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "bincode",
  "blake3",
@@ -1254,7 +1254,7 @@ dependencies = [
 [[package]]
 name = "ring-channel"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "bytes",
  "libc",
@@ -1304,7 +1304,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1619,7 +1619,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1769,7 +1769,7 @@ dependencies = [
 [[package]]
 name = "transferd-core"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "async-trait",
  "bincode",
@@ -1791,7 +1791,7 @@ dependencies = [
 [[package]]
 name = "transferd-crypto"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "aes-gcm",
  "bincode",
@@ -1817,7 +1817,7 @@ dependencies = [
 [[package]]
 name = "transferd-dns"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "rustls",
  "thiserror 2.0.21",
@@ -1830,7 +1830,7 @@ dependencies = [
 [[package]]
 name = "transferd-overlay"
 version = "0.1.0"
-source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=270f79b67c8e30b7a3d53eaf71e3421e936462bf#270f79b67c8e30b7a3d53eaf71e3421e936462bf"
+source = "git+https://github.com/LoopyLuci/TransferDaemon?rev=10b5d7dc98a366b07cc6da3d9f13c54d3699ee32#10b5d7dc98a366b07cc6da3d9f13c54d3699ee32"
 dependencies = [
  "aes-gcm",
  "async-trait",

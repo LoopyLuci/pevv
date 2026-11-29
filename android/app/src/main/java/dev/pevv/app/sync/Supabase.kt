@@ -25,10 +25,40 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
-/** Build-time sync config: the same two values as VITE_PEVV_SYNC_URL / VITE_PEVV_SYNC_ANON_KEY. Empty = sync and the relay are off. */
+/**
+ * Sync config: the build-time values (the same as VITE_PEVV_SYNC_URL / VITE_PEVV_SYNC_ANON_KEY) unless the user entered their own
+ * server in Settings, which wins. Empty = sync and the relay are off. The anon key is public by design, so it is kept as plain text.
+ */
 object SyncConfig {
-    val url: String get() = BuildConfig.SYNC_URL.trim().trimEnd('/')
-    val anonKey: String get() = BuildConfig.SYNC_ANON_KEY.trim()
+    private const val PREFS = "pevv_sync"
+    @Volatile private var custom: Pair<String, String>? = null
+
+    /** Read the user's own server from storage. Call once at startup, before anything uses the config. */
+    fun load(ctx: Context) {
+        val sp = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val u = sp.getString("custom_url", null)?.let { SyncRules.validateUrl(it) }
+        val k = sp.getString("custom_key", null)?.let { SyncRules.validateKey(it) }
+        custom = if (u != null && k != null) u to k else null
+    }
+
+    /** Save the user's own server. Throws [SyncError] `sync-url-invalid` / `sync-key-invalid` for anything that is not https or has no key. */
+    fun save(ctx: Context, url: String, key: String) {
+        val u = SyncRules.validateUrl(url) ?: throw SyncError("sync-url-invalid")
+        val k = SyncRules.validateKey(key) ?: throw SyncError("sync-key-invalid")
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("custom_url", u).putString("custom_key", k).apply()
+        custom = u to k
+    }
+
+    fun clear(ctx: Context) {
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("custom_url").remove("custom_key").apply()
+        custom = null
+    }
+
+    val customUrl: String? get() = custom?.first
+    val customKey: String? get() = custom?.second
+    val builtUrl: String get() = BuildConfig.SYNC_URL.trim().trimEnd('/')
+    val url: String get() = custom?.first ?: builtUrl
+    val anonKey: String get() = custom?.second ?: BuildConfig.SYNC_ANON_KEY.trim()
     val publicUrl: String get() = BuildConfig.PUBLIC_URL.trim()
     val rpId: String get() = BuildConfig.RP_ID.trim()
     val configured: Boolean get() = url.startsWith("https://") && anonKey.isNotEmpty()
@@ -113,7 +143,12 @@ class Supabase(ctx: Context) {
             }
         }
 
+    /** Errors of the PostgREST calls: a server that was never bootstrapped gets its own code (`not-set-up`). */
+    private fun restError(code: Int, text: String): SyncError =
+        if (SyncRules.serverNotSetUp(code, text)) SyncError("not-set-up") else errorOf(code, text)
+
     private fun errorOf(code: Int, text: String): SyncError {
+        if (SyncRules.anonymousDisabled(text)) return SyncError("anon-disabled")
         val msg = try { Json.parseObject(text).let { it.str("msg") ?: it.str("error_description") ?: it.str("message") ?: it.str("error") } } catch (_: Exception) { null }
         return SyncError(if (code == 429) "rate-limited" else "http-$code", msg)
     }
@@ -191,6 +226,13 @@ class Supabase(ctx: Context) {
         return s.access
     }
 
+    /** Forget the signed-in sessions (the sync account and the relay account): they belong to the previous server. */
+    fun forgetSessions() {
+        relay = null
+        store("relay", null)
+        setAccount(null)
+    }
+
     /* ---------- pevv_blobs (PostgREST) ---------- */
 
     class Blob(val path: String, val body: String, val rev: Long = 0)
@@ -201,6 +243,7 @@ class Supabase(ctx: Context) {
     suspend fun pull(): List<Blob>? {
         val tok = accountToken() ?: return null
         val (c, t) = call("GET", "/rest/v1/pevv_blobs", token = tok, query = mapOf("select" to "path,body,rev", "deleted_at" to "is.null"))
+        if (SyncRules.serverNotSetUp(c, t)) throw SyncError("not-set-up")
         if (c !in 200..299) return null
         val arr = Json.parse(t) as? JsonArray ?: return null
         return arr.mapNotNull { e ->
@@ -215,7 +258,8 @@ class Supabase(ctx: Context) {
         require(path in PATHS) { "cloud-file-rejected" }
         val tok = accountToken() ?: throw SyncError("denied")
         val (c, t) = call("POST", "/rest/v1/rpc/pevv_put", buildJsonObject { put("p_path", path); put("p_body", body); put("p_expected_rev", expectedRev) }, token = tok)
-        if (c !in 200..299) throw errorOf(c, t)
+        // No fallback to a plain table write: without pevv_put there is no compare-and-swap, so a stale device could overwrite a newer vault.
+        if (c !in 200..299) throw restError(c, t)
         val o = try { Json.parseObject(t) } catch (_: Exception) { throw SyncError("unknown") }
         return PutResult(o.bool("ok") ?: false, o.long("rev") ?: 0, o.str("error"), o.str("body"))
     }

@@ -43,6 +43,8 @@ pub enum FfiError {
     Io,
     #[error("callback")]
     Callback,
+    #[error("internal")]
+    Internal,
 }
 
 impl From<uniffi::UnexpectedUniFFICallbackError> for FfiError {
@@ -63,6 +65,7 @@ impl From<Error> for FfiError {
             Error::Seal(_) => FfiError::Seal,
             Error::Io(_) => FfiError::Io,
             Error::Overlay(_) => FfiError::Overlay,
+            Error::Internal(_) => FfiError::Internal,
         }
     }
 }
@@ -246,6 +249,16 @@ fn event(e: TransportEvent) -> FfiEvent {
         TransportEvent::Sync(SyncEvent::Revoked { nodes }) => {
             mk("revoked", String::new(), nodes.join(","))
         }
+        TransportEvent::Sync(SyncEvent::BootProgress { peer, have, total }) => {
+            mk("boot-progress", peer, format!("{have}/{total}"))
+        }
+        TransportEvent::Sync(SyncEvent::Bootstrapped { peer, head, .. }) => {
+            mk("bootstrapped", peer, format!("rev {}", head.rev))
+        }
+        TransportEvent::Sync(SyncEvent::BootSent { peer, bytes }) => {
+            mk("boot-sent", peer, format!("{bytes} bytes"))
+        }
+        TransportEvent::Sync(SyncEvent::Failed { peer, reason }) => mk("failed", peer, reason),
         TransportEvent::PairRequest { node_id, name, sas } => FfiEvent {
             kind: "pair-request".into(),
             node_id,
@@ -256,6 +269,12 @@ fn event(e: TransportEvent) -> FfiEvent {
             mk("pair-resolved", node_id, approved.to_string())
         }
     }
+}
+
+/// Run `f` so that a panic inside it comes back as `FfiError::Internal` instead of unwinding
+/// across the foreign-function boundary (effective in unwinding builds; see `guard`).
+fn shield<T>(f: impl FnOnce() -> Result<T, Error>) -> Result<T, FfiError> {
+    Ok(crate::guard::guard_sync(f)??)
 }
 
 /// The object Kotlin holds.
@@ -319,7 +338,7 @@ impl PevvTransport {
         invite: String,
         name: Option<String>,
     ) -> Result<FfiPairing, FfiError> {
-        let p = self.rt.block_on(self.inner.invite_accept(&invite, name))?;
+        let p = shield(|| self.rt.block_on(self.inner.invite_accept(&invite, name)))?;
         Ok(FfiPairing {
             node_id: p.node_id,
             key_fingerprint: p.key_fingerprint,
@@ -327,21 +346,26 @@ impl PevvTransport {
         })
     }
     pub fn confirm_pairing(&self, node_id: String, approved: bool) -> Result<(), FfiError> {
-        Ok(self
-            .rt
-            .block_on(self.inner.confirm_pairing(&node_id, approved))?)
+        shield(|| {
+            self.rt
+                .block_on(self.inner.confirm_pairing(&node_id, approved))
+        })
     }
     pub fn set_allow(&self, node_ids: Vec<String>) -> Result<(), FfiError> {
-        Ok(self.rt.block_on(self.inner.set_allow(node_ids))?)
+        shield(|| self.rt.block_on(self.inner.set_allow(node_ids)))
     }
     pub fn revoke(&self, node_id: String, roster_rev: u64) -> Result<(), FfiError> {
-        Ok(self.rt.block_on(self.inner.revoke(&node_id, roster_rev))?)
+        shield(|| self.rt.block_on(self.inner.revoke(&node_id, roster_rev)))
     }
     pub fn sync_with(&self, node_id: String) -> Result<FfiReport, FfiError> {
-        Ok(report(self.rt.block_on(self.inner.sync_with(&node_id))?))
+        Ok(report(shield(|| {
+            self.rt.block_on(self.inner.sync_with(&node_id))
+        })?))
     }
     pub fn push_to(&self, node_id: String) -> Result<FfiReport, FfiError> {
-        Ok(report(self.rt.block_on(self.inner.push_to(&node_id))?))
+        Ok(report(shield(|| {
+            self.rt.block_on(self.inner.push_to(&node_id))
+        })?))
     }
     pub fn shutdown(&self) {
         self.inner.shutdown()

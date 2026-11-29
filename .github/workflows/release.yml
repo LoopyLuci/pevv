@@ -25,8 +25,20 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run package:extension
-      - run: npm run build
+      # Repository variables (Settings > Secrets and variables > Actions > Variables), not secrets: the anon key is public by design.
+      # Unset = the builds still succeed with sync off (users can enter their own server in Settings). npm test above runs without them.
+      - name: Build the extension zips
+        run: npm run package:extension
+        env:
+          VITE_PEVV_SYNC_URL: ${{ vars.VITE_PEVV_SYNC_URL }}
+          VITE_PEVV_SYNC_ANON_KEY: ${{ vars.VITE_PEVV_SYNC_ANON_KEY }}
+          VITE_PEVV_PUBLIC_URL: ${{ vars.VITE_PEVV_PUBLIC_URL }}
+      - name: Build the web app
+        run: npm run build
+        env:
+          VITE_PEVV_SYNC_URL: ${{ vars.VITE_PEVV_SYNC_URL }}
+          VITE_PEVV_SYNC_ANON_KEY: ${{ vars.VITE_PEVV_SYNC_ANON_KEY }}
+          VITE_PEVV_PUBLIC_URL: ${{ vars.VITE_PEVV_PUBLIC_URL }}
       - name: Zip the web app
         run: cd dist && zip -qr ../dist.zip .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -69,6 +81,9 @@ jobs:
       # With the two secrets the build also writes the updater signatures (*.sig); without them (forks) it skips them.
       - name: Build installers
         env:
+          VITE_PEVV_SYNC_URL: ${{ vars.VITE_PEVV_SYNC_URL }}
+          VITE_PEVV_SYNC_ANON_KEY: ${{ vars.VITE_PEVV_SYNC_ANON_KEY }}
+          VITE_PEVV_PUBLIC_URL: ${{ vars.VITE_PEVV_PUBLIC_URL }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run desktop:build
@@ -103,13 +118,18 @@ jobs:
           PEVV_KEYSTORE_PASSWORD: ${{ secrets.PEVV_KEYSTORE_PASSWORD }}
           PEVV_KEY_ALIAS: ${{ secrets.PEVV_KEY_ALIAS }}
           PEVV_KEY_PASSWORD: ${{ secrets.PEVV_KEY_PASSWORD }}
+          SYNC_URL: ${{ vars.VITE_PEVV_SYNC_URL }}
+          SYNC_ANON_KEY: ${{ vars.VITE_PEVV_SYNC_ANON_KEY }}
+          PUBLIC_URL: ${{ vars.VITE_PEVV_PUBLIC_URL }}
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           if [ -n "$KEYSTORE_B64" ]; then
             printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pevv.jks"
             export PEVV_KEYSTORE_FILE="$RUNNER_TEMP/pevv.jks"
           fi
-          bash ./gradlew test assembleRelease --console=plain
+          # The unit tests run without the sync config; the release build reads it from VITE_* (android/app/build.gradle.kts, cfg()).
+          bash ./gradlew test --console=plain
+          VITE_PEVV_SYNC_URL="$SYNC_URL" VITE_PEVV_SYNC_ANON_KEY="$SYNC_ANON_KEY" VITE_PEVV_PUBLIC_URL="$PUBLIC_URL" bash ./gradlew assembleRelease --console=plain
           rm -f "$RUNNER_TEMP/pevv.jks"
       - name: Name the APK
         run: |

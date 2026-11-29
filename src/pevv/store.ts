@@ -12,10 +12,10 @@ import { unlockGate } from './native';
 import { type RecoveryKit, buildKit, openKit } from './recovery';
 import * as V from './vault';
 import { ctEqual } from './bytes';
-import { type AuditEvent, type AuditRecord, appendAudit, importManagerExport } from './extra';
+import { type AuditEvent, type AuditRecord, appendAudit, exportCsv, importManagerExport } from './extra';
 import { openJson, sealJson } from './crypto';
 import { HANDOFF_PATH, openHandoff, readHashToken, sealHandoff, shareUrl, stripHashToken, unpackFrames, type HandoffEnvelope } from './qr';
-import { asDevices, clearVaultRevoked, describeDevice, deviceNeedsWrite, localDeviceId, markVaultRevoked, mergeDevices, mergeRoster, sameRoster, setLocalDeviceName, vaultRevokedLocally } from './devices';
+import { asDevices, asNode, clearVaultRevoked, describeDevice, deviceNeedsWrite, localDeviceId, markVaultRevoked, mergeDevices, mergeRoster, sameNode, sameRoster, setLocalDeviceName, vaultRevokedLocally } from './devices';
 import { armVaultBio, clearVaultBio } from './deviceBio';
 import { pullCloud, syncEnabled, useCloudFiles } from './host/cloud';
 import { type MergeOutcome, keyEpoch, mergeVaults } from './merge';
@@ -818,6 +818,33 @@ export async function exportVault(password: string): Promise<string> {
   });
 }
 
+/**
+ * Unencrypted CSV of every item. The master password is typed again every time (the re-authentication window does not
+ * count: this file holds every secret in clear text). The caller shows the "this is unencrypted" confirmation first.
+ */
+export async function exportPlainCsv(password: string): Promise<string> {
+  return withBusy(async () => {
+    const file = get().file;
+    if (!file || !session) throw new Error('vault is locked');
+    guardLimiter('pw');
+    let s: V.Session;
+    try {
+      s = await V.unlockWithPassword(file, password);
+    } catch (e) {
+      recordLimiter('pw', false);
+      throw e;
+    }
+    recordLimiter('pw', true);
+    const same = ctEqual(s.raw, session.raw);
+    V.endSession(s);
+    if (!same) throw new Error('password does not match the open vault');
+    const entries = get().entries;
+    audit('export-csv', undefined, `${entries.filter((e) => e.type !== 'passkey').length} items`);
+    touch();
+    return exportCsv(entries);
+  });
+}
+
 export async function importVault(text: string, password: string): Promise<number> {
   return withBusy(async () => {
     const parsed = JSON.parse(text) as V.ExportFile;
@@ -1311,6 +1338,26 @@ export async function renameThisDevice(name: string): Promise<void> {
   const devices = mergeDevices(asDevices(meta.devices), [mine]);
   await updateMeta({ devices });
   audit('device-rename', undefined, n);
+}
+
+/**
+ * Publish this device's Transferd node (public id and key fingerprint) in its own roster entry (docs/TRANSPORT.md 5.3).
+ * It is an ordinary vault write, so it reaches the other devices over the lanes they already use (cloud copy, live
+ * devices, file); they then bind this device's node to its roster entry with no re-scan. A no-op when nothing changed.
+ */
+export async function bindDeviceNode(node: unknown): Promise<boolean> {
+  const next = asNode(node);
+  if (!next) throw new Error('device-node');
+  const { meta } = need();
+  const id = localDeviceId();
+  const revoked = meta.revokedDevices ?? [];
+  if (revoked.includes(id)) return false;
+  const prev = asDevices(meta.devices).find((d) => d.id === id);
+  if (prev && sameNode(prev.node, next)) return false;
+  const mine = { ...describeDevice(prev), node: next };
+  const devices = mergeDevices(asDevices(meta.devices).filter((d) => d.id !== id), [mine]).filter((d) => !revoked.includes(d.id));
+  await updateMeta({ devices, revokedDevices: revoked });
+  return true;
 }
 
 /** Forget another device. It wipes its copy the next time that copy unlocks or syncs. */

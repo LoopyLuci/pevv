@@ -5,7 +5,7 @@
  */
 import { create } from 'zustand';
 
-export type SyncErrorCode = 'offline' | 'rate-limited' | 'too-large' | 'rejected-revoked' | 'rejected-stale-key' | 'rejected-key' | 'rejected-vault' | 'denied' | 'rev-regressed' | 'unknown';
+export type SyncErrorCode = 'offline' | 'rate-limited' | 'too-large' | 'rejected-revoked' | 'rejected-stale-key' | 'rejected-key' | 'rejected-vault' | 'denied' | 'rev-regressed' | 'not-set-up' | 'unknown';
 
 export interface ResolvedConflict { id: string; title: string; kind: 'edited-both' | 'deleted-vs-edited'; kept: 'local' | 'remote'; at: number }
 
@@ -26,6 +26,16 @@ export interface SyncStatus {
 export const useSyncStatus = create<SyncStatus>()(() => ({
   lastSyncedAt: 0, pending: false, busy: false, error: null, resolved: [], needsUnlock: false,
 }));
+
+/**
+ * True when a Supabase/PostgREST error means the server has no PEVV tables or functions (migrations never applied):
+ * HTTP 404, PGRST202 (function not found), PGRST205 (table not found in the schema cache) or 42P01 (undefined table).
+ */
+export function serverNotSetUp(error: { code?: string; message?: string } | null | undefined, status?: number): boolean {
+  if (!error) return false;
+  if (status === 404) return true;
+  return error.code === 'PGRST202' || error.code === 'PGRST205' || error.code === '42P01';
+}
 
 export function reportSynced(now = Date.now()): void {
   useSyncStatus.setState({ lastSyncedAt: now, pending: false, error: null });
