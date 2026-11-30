@@ -7,6 +7,7 @@ import { auditCsv, watchtower } from '../extra';
 import { THEME_CHOICES, useThemeStore } from '../host/theme';
 import { syncEnabled } from '../host/cloud';
 import { SyncServerBox } from './SyncServer';
+import { DirectSyncBox } from './DirectSync';
 import { SyncAccountBox } from './SyncAccount';
 import { SyncStatusPanel } from './SyncStatus';
 import { otpauthUri, type TotpConfig } from '../totp';
@@ -467,6 +468,7 @@ export function SettingsView() {
           <span>{t('syncVault')}<br /><span className="text-[0.62rem] text-ink-muted">{syncEnabled() ? t('syncHint') : t('syncOff')}</span></span>
         </label>
         <SyncServerBox />
+        <DirectSyncBox />
         {syncEnabled() && <SyncAccountBox />}
         {syncEnabled() && <SyncStatusPanel />}
       </Section>

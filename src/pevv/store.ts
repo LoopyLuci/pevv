@@ -197,6 +197,11 @@ export function isUnlocked(): boolean {
   return get().status === 'unlocked' && !!session;
 }
 
+/** The vault key while unlocked, as a copy for the direct device sync proof (the caller wipes it). Null when locked. */
+export function unlockedVaultKey(): Uint8Array | null {
+  return session && get().status === 'unlocked' ? new Uint8Array(session.raw) : null;
+}
+
 /** Reset the inactivity timer (called on user activity inside PEVV and on reads). */
 export function touch(): void {
   if (lockTimer) clearTimeout(lockTimer);

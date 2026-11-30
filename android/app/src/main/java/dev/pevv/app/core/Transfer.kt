@@ -71,10 +71,13 @@ object Transfer {
 
     fun packVault(file: VaultFile): List<String> {
         VaultFile.validate(file)
-        val gz = gzip(Bytes.utf8(file.toText()))
-        val data = b64url(gz)
-        val crc = sha8(gz)
-        return splitFrames(data, crc)
+        return packText(file.toText())
+    }
+
+    /** Gzip, base64url and numbered frames for any text (a vault file, or a direct sync code). Same as src/pevv/qr.ts packText. */
+    fun packText(text: String): List<String> {
+        val gz = gzip(Bytes.utf8(text))
+        return splitFrames(b64url(gz), sha8(gz))
     }
 
     /** Cuts base64url data into numbered `PEVV1|i|n|crc|chunk` frames. Throws `qr-too-big` past [MAX_FRAMES]. */
@@ -114,6 +117,16 @@ object Transfer {
     }
 
     fun unpackFrames(frames: List<String>): VaultFile {
+        val text = unpackText(frames)
+        try {
+            return VaultFile.parse(text)
+        } catch (_: Exception) {
+            throw TransferError("qr-damaged")
+        }
+    }
+
+    /** The text the frames carry, from any order with repeats. Throws `qr-incomplete` or `qr-damaged`. */
+    fun unpackText(frames: List<String>): String {
         val parts = LinkedHashMap<Int, Frame>()
         for (raw in frames) {
             val p = parseFrame(raw) ?: throw TransferError("qr-damaged")
@@ -130,7 +143,7 @@ object Transfer {
         val gz = try { unb64url(data.toString()) } catch (_: IllegalArgumentException) { throw TransferError("qr-damaged") }
         if (sha8(gz) != first.crc) throw TransferError("qr-damaged")
         try {
-            return VaultFile.parse(Bytes.fromUtf8(gunzip(gz)))
+            return Bytes.fromUtf8(gunzip(gz))
         } catch (_: Exception) {
             throw TransferError("qr-damaged")
         }

@@ -114,6 +114,8 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.autofill)
     implementation(libs.androidx.work)
+    // libwebrtc for the direct sync lane (Apache-2.0, no Google Play Services). Used only by sync/WebRtcBinding.kt.
+    implementation(libs.stream.webrtc.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.serialization.json)

@@ -14,6 +14,7 @@ import { inDesktopApp, passkeysBlocked, webauthnAvailable } from '../webauthn';
 import { UsbKeyReader } from './UsbViews';
 import { ErrorLine, StrengthMeter, btn, btnPrimary, input, label, readFileText } from './common';
 import { QrScanBox, QrShareButton } from './QrShare';
+import { DirectSyncBox } from './DirectSync';
 import { PevvBrand } from '../brand/PevvLogo';
 import { TransferdJoinCard } from '../desktop/TransferdPanel';
 import { unlockVaultBio, vaultBioEnrolled } from '../deviceBio';
@@ -122,6 +123,7 @@ function HaveVault() {
     <div className="flex flex-col gap-3">
       <p className="text-sm text-ink-secondary">{t(inDesktopApp() ? 'haveIntroDesktop' : 'haveIntro')}</p>
       <QrScanBox />
+      <DirectSyncBox />
       {inDesktopApp() && <TransferdJoinCard />}
       <div className="rounded-md border border-space-border p-3">
         <h3 className="text-sm font-medium text-cyan-50">{t('fromFile')}</h3>

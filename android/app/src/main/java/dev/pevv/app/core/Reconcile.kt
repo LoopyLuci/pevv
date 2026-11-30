@@ -16,6 +16,16 @@ enum class ReconcileAction { ADOPT, MERGE_ROSTER, IGNORE }
  * - An unlocked vault always folds the device list in (union; a revoked device stays revoked), even when items are not taken.
  */
 object Reconcile {
+    /**
+     * Whether a copy may replace the one held (`adoptRemote` in src/pevv/store.ts): never a vault this device was told to drop,
+     * and only a copy of the same vault with a higher revision. With no vault held, any copy of a vault that was not dropped.
+     */
+    fun mayAdopt(localId: String?, localRev: Long, remoteId: String, remoteRev: Long, revokedLocally: Boolean): Boolean {
+        if (revokedLocally) return false
+        if (localId == null) return true
+        return remoteId == localId && remoteRev > localRev
+    }
+
     fun decide(
         hasLocal: Boolean,
         localId: String,

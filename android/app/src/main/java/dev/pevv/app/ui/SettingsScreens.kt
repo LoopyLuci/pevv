@@ -430,6 +430,9 @@ fun SyncScreen(onBack: () -> Unit) {
     val run = op.runner()
     Scaffold(topBar = { BackBar(stringResource(R.string.sec_sync), onBack) }) { pad ->
         Page(Modifier.padding(pad)) {
+            // The direct lane needs no server, so its card comes first and shows even when no sync server is set up.
+            DirectSyncCard()
+            HorizontalDivider()
             if (!SyncConfig.configured) { InfoCard(stringResource(R.string.sync_not_configured)); SyncServerForm(); return@Page }
             InfoCard(stringResource(R.string.sync_body))
             val acc = sync.account

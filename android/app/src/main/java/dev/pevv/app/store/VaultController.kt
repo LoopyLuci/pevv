@@ -860,6 +860,16 @@ class VaultController(
         true
     }
 
+    /**
+     * A vault copy from a live device, for a device with no vault yet (`adoptRemote` in src/pevv/store.ts, used by the direct
+     * sync lane). The same guards as [adoptRemoteInner]; the copy is also checked for its key floors, as the peer merge is.
+     */
+    suspend fun adoptRemote(remote: VaultFile): Boolean = serial {
+        try { VaultFile.validate(remote); Crypto.validateKdf(remote.kdf) } catch (_: Exception) { return@serial false }
+        if (!Reconcile.mayAdopt(file?.id, file?.rev ?: 0L, remote.id, remote.rev, prefs.vaultRevokedLocally(remote.id))) return@serial false
+        adoptRemoteInner(remote)
+    }
+
     private fun writeRoster(r: RosterSlice) {
         val (f, s, m) = Triple(file!!, session!!, meta!!)
         writeMetaInner(f, s, m, mapOf("devices" to Devices.devicesJson(r.devices), "revokedDevices" to jstrs(r.revokedDevices)))

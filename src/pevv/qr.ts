@@ -94,10 +94,13 @@ async function sha8(bytes: Uint8Array): Promise<string> {
 
 export async function packVault(file: VaultFile): Promise<string[]> {
   validateFile(file);
-  const gz = await pipe(new TextEncoder().encode(JSON.stringify(file)), new CompressionStream('gzip'));
-  const data = b64url(gz);
-  const crc = await sha8(gz);
-  return splitFrames(data, crc);
+  return packText(JSON.stringify(file));
+}
+
+/** Gzip, base64url and numbered frames for any text (a vault file, or a direct sync code). Throws `qr-too-big` past MAX_FRAMES. */
+export async function packText(text: string): Promise<string[]> {
+  const gz = await pipe(new TextEncoder().encode(text), new CompressionStream('gzip'));
+  return splitFrames(b64url(gz), await sha8(gz));
 }
 
 /** Cut base64url data into numbered `PEVV1|i|n|crc|chunk` frames. Throws `qr-too-big` past MAX_FRAMES. */
@@ -145,6 +148,16 @@ export class FrameAssembler {
 }
 
 export async function unpackFrames(frames: string[]): Promise<VaultFile> {
+  const text = await unpackText(frames);
+  let file: unknown;
+  try { file = JSON.parse(text); }
+  catch { throw new Error('qr-damaged'); }
+  validateFile(file);
+  return file;
+}
+
+/** The text the frames carry, from any order with repeats. Throws `qr-incomplete` or `qr-damaged`. */
+export async function unpackText(frames: string[]): Promise<string> {
   const parts = new Map<number, { i: number; n: number; crc: string; chunk: string }>();
   for (const raw of frames) {
     const p = parseFrame(raw);
@@ -161,11 +174,8 @@ export async function unpackFrames(frames: string[]): Promise<VaultFile> {
   }
   const gz = unb64url(data);
   if (await sha8(gz) !== first.crc) throw new Error('qr-damaged');
-  let file: unknown;
-  try { file = JSON.parse(new TextDecoder().decode(await pipe(gz, new DecompressionStream('gzip')))); }
+  try { return new TextDecoder().decode(await pipe(gz, new DecompressionStream('gzip'))); }
   catch { throw new Error('qr-damaged'); }
-  validateFile(file);
-  return file;
 }
 
 export type ScanHit = { kind: 'handoff'; key: string; xfer?: string } | { kind: 'frame'; frame: string };

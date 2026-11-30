@@ -4,6 +4,11 @@ PEVV history. PEVV was developed as part of Luciverse until it moved to this rep
 PEVV entries from that project's log, lightly cleaned. Earlier entries mention the Luciverse site, the Android app and
 the original sync; those do not apply to this repository as written (the Android app here is a new native app, see [CLIENT_ANDROID.md](CLIENT_ANDROID.md)).
 
+## Unreleased
+
+- Direct sync with no server, over WebRTC ([SYNC.md](SYNC.md#direct-sync-no-server)): "Direct sync (no server)" in Settings > Behavior and on the "Have a vault" screen. Start (show code) and Join (scan code) exchange connection codes as QR frames, saved images or pasted text (no ICE server unless a STUN address is saved). A mutual HMAC proof keyed by the vault key (HKDF, info `pevv-p2p-v1`, bound to both DTLS fingerprints), six matching words that both people confirm, then the sealed vault file in 16 KiB chunks with a whole-file SHA-256 and a merge on each side. Empty devices receive without the proof. English and Spanish strings added. Tests in `tests/unit/pevv.p2p.test.ts` and `tests/unit/pevv.p2p-state.test.ts`.
+- QR helpers: `packText` and `unpackText` carry any text in the vault QR frames (`packVault` and `unpackFrames` use them). Store: `unlockedVaultKey()`.
+
 ## 0.2.2
 
 - Direct device link (Transferd), phase 4 on the desktop: a device with no vault can join through an invite and receive the encrypted vault file after the six-word check and approval on the other device (chunked, no size limit, whole-file hash, resume, timeout; unlock with the master password as usual). Devices in the vault's device list can carry an optional `node` binding that other devices pick up over the existing lanes with no re-scan; the panel shows which peers are linked, and removing a linked peer (or its roster device) removes both and changes the key once. Transport task failures now surface as errors and status text instead of panics. Re-pinned TransferDaemon to `10b5d7d`. English and Spanish strings added. See [TRANSPORT.md](TRANSPORT.md).

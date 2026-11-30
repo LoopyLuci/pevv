@@ -14,6 +14,18 @@ clients (web, extension, desktop webview) and the Kotlin client (Android) both i
 | Live devices | Paired devices open at the same time swap the file | Realtime topic `pevv:d:<vaultId>` |
 | Vault QR | One-time transfer | Realtime topic `pevv:<token>` |
 | Direct link (desktop, optional, off by default) | Paired desktops swap the sealed file over Transferd; a peer's copy goes through the same `reconcileRemote` merge as the cloud copy ([TRANSPORT.md](TRANSPORT.md)) | none (no relay unless you add one) |
+| Direct sync (WebRTC, no server) | Two devices open a WebRTC data channel between themselves, prove the same vault key, check six words, then swap the sealed file (see below) | none. No ICE server unless the person saves a STUN address |
+
+## Direct sync (no server)
+
+Used from Settings > Behavior > Direct sync, and from the "Have a vault" screen. Start on one device (show code); Join on the other (scan code). Both devices use the same `src/pevv/host/webrtc.ts`.
+
+- **Codes.** Each side's connection description (SDP) is gzipped, base64url-encoded and split into the same `PEVV1` frames as the vault QR. Show them as QR codes, save them as an image, or copy the text. The other side reads them with the camera, from images, or by paste.
+- **Network.** No ICE servers by default, so only host candidates are used: both devices must be on the same network. A STUN address is off by default; it is used only if the person has saved one (`saveStunUrl`). No TURN, no relay.
+- **Proof.** A device with a vault derives a proof key with HKDF-SHA256 (empty salt, info `pevv-p2p-v1`) from its vault key. Both sides send an HMAC over a transcript: both fresh nonces and both DTLS fingerprints, with role labels. A swapped code or a man in the middle changes the fingerprints, so the proof fails. A device with no vault has no key and skips this step.
+- **Six words.** Both devices compute the same six words from the same transcript (SHA-256). Both people confirm they match before any file moves. An empty device relies on this step alone.
+- **File.** Only the sealed vault file is sent: 16 KiB chunks over one ordered channel, paused by the send buffer, with SHA-256 over the whole file. The receiver merges it with `reconcileRemote(…, 'peer')`, or adopts it when it has no vault. A receiving vault device sends its merged copy back, so both devices end with the same file.
+- **Unlock first.** A locked vault cannot start a direct sync; an empty device can.
 
 ## Cloud copy: compare-and-swap writes
 

@@ -4,7 +4,7 @@ import jsQR from 'jsqr';
 import { syncEnabled } from '../host/cloud';
 import { usePT } from '../i18n';
 import { FrameAssembler, packVault, parseScan, unpackFrames, QR_HOLD_MS } from '../qr';
-import { decodeQrFiles } from '../qrsheet';
+import { decodeQrFiles, type QrSaveKind } from '../qrsheet';
 import {
   clearHandoff, confirmPasswordForQr, consumePendingQr, dismissQrWait, installVaultCopy, openVault, publishHandoff, rememberQrToken, usePevv,
 } from '../store';
@@ -172,7 +172,7 @@ function QrSharePanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-function FrameReel({ frames }: { frames: string[] }) {
+export function FrameReel({ frames, kind = 'vault' }: { frames: string[]; kind?: QrSaveKind }) {
   const { t } = usePT();
   const [i, setI] = useState(0);
   // More than one frame: cycle by themselves; the scanner takes them in any order.
@@ -187,7 +187,7 @@ function FrameReel({ frames }: { frames: string[] }) {
     <div className="flex flex-col items-center gap-2">
       <QrCode text={text} size={320} testId="pevv-qr-frame" />
       <p className="font-mono text-xs text-cyan-100" data-testid="pevv-qr-frame-n">{t('qrFrame', { i: i + 1, n: frames.length })}</p>
-      <QrSaveButton texts={frames} kind="vault" />
+      <QrSaveButton texts={frames} kind={kind} />
       {frames.length > 1 && (
         <div className="flex gap-2">
           <button type="button" className={btn} onClick={() => setPause((v) => !v)} data-testid="pevv-qr-pause">{pause ? t('qrResume') : t('qrPause')}</button>
@@ -294,7 +294,10 @@ function useFrameSink(onProgress: (p: { got: number; need: number }) => void, on
   };
 }
 
-function Scanner({ onProgress, onCameraError, onDone }: { onProgress: (p: { got: number; need: number }) => void; onCameraError: () => void; onDone: () => void }) {
+/** The camera reader. `sink` takes each scanned text instead of the vault importer (direct sync reads its own codes). */
+export function Scanner({ onProgress, onCameraError, onDone, sink }: {
+  onProgress: (p: { got: number; need: number }) => void; onCameraError: () => void; onDone: () => void; sink?: (raw: string) => void | Promise<void>;
+}) {
   const { t } = usePT();
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewRef = useRef<HTMLCanvasElement>(null);
@@ -305,8 +308,8 @@ function Scanner({ onProgress, onCameraError, onDone }: { onProgress: (p: { got:
   const onCameraErrorRef = useRef(onCameraError);
   onCameraErrorRef.current = onCameraError;
   const accept = useFrameSink(onProgress, onDone);
-  const acceptRef = useRef(accept);
-  acceptRef.current = accept;
+  const acceptRef = useRef(sink ?? accept);
+  acceptRef.current = sink ?? accept;
   useEffect(() => {
     let stop = false;
     let stream: MediaStream | null = null;
