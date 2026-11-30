@@ -4,7 +4,7 @@ PEVV history. PEVV was developed as part of Luciverse until it moved to this rep
 PEVV entries from that project's log, lightly cleaned. Earlier entries mention the Luciverse site, the Android app and
 the original sync; those do not apply to this repository as written (the Android app here is a new native app, see [CLIENT_ANDROID.md](CLIENT_ANDROID.md)).
 
-## Unreleased
+## 0.2.3
 
 - Direct sync with no server, over WebRTC ([SYNC.md](SYNC.md#direct-sync-no-server)): "Direct sync (no server)" in Settings > Behavior and on the "Have a vault" screen. Start (show code) and Join (scan code) exchange connection codes as QR frames, saved images or pasted text (no ICE server unless a STUN address is saved). A mutual HMAC proof keyed by the vault key (HKDF, info `pevv-p2p-v1`, bound to both DTLS fingerprints), six matching words that both people confirm, then the sealed vault file in 16 KiB chunks with a whole-file SHA-256 and a merge on each side. Empty devices receive without the proof. English and Spanish strings added. Tests in `tests/unit/pevv.p2p.test.ts` and `tests/unit/pevv.p2p-state.test.ts`.
 - QR helpers: `packText` and `unpackText` carry any text in the vault QR frames (`packVault` and `unpackFrames` use them). Store: `unlockedVaultKey()`.
