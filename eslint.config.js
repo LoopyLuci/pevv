@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'dist-extension/**', 'dist-desktop/**', 'dist-extension-firefox/**', 'dist-extension-zips/**', 'desktop/src-tauri/target/**', 'desktop/src-tauri/gen/**', 'node_modules/**', 'test-results/**', 'playwright-report/**', 'coverage/**', '*.tmp.mjs'] },
+  { ignores: ['dist/**', 'dist-extension/**', 'dist-desktop/**', 'dist-extension-firefox/**', 'dist-extension-zips/**', 'dist-headless/**', 'desktop/src-tauri/target/**', 'desktop/src-tauri/gen/**', 'node_modules/**', 'test-results/**', 'playwright-report/**', 'coverage/**', '*.tmp.mjs'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

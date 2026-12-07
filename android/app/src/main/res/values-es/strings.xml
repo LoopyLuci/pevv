@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="about_body">PEVV %1$s. Bóveda de contraseñas y variables de entorno. Software libre (GPL-3.0). Las bóvedas se cifran en este dispositivo; el mismo archivo se abre en la app web, la extensión del navegador y la app de escritorio.</string>
+    <string name="about_body">PEVV %1$s. Bóveda de contraseñas y variables de entorno. Software libre (MIT). Las bóvedas se cifran en este dispositivo; el mismo archivo se abre en la app web, la extensión del navegador y la app de escritorio.</string>
     <string name="about_rp">ID de la parte confiable para desbloquear con passkey: %1$s</string>
     <string name="add_number">Añadir un número</string>
     <string name="add_passkey">Añadir una passkey</string>

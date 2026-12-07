@@ -24,6 +24,7 @@ coverage/
 *.keystore
 keystore.properties
 *.pevvkey
+*.pevv.json
 *.vault.json
 vault.json
 
@@ -35,3 +36,4 @@ Thumbs.db
 *.log
 *.tmp
 *.tmp.mjs
+dist-headless/

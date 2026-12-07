@@ -61,7 +61,7 @@ Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`
 ## Sign-off (DCO)
 
 Every commit must carry a `Signed-off-by` line, certifying the [Developer Certificate of Origin](https://developercertificate.org/):
-that you wrote the change or have the right to submit it under this project's license (GPL-3.0-only).
+that you wrote the change or have the right to submit it under this project's license (MIT).
 
 ```bash
 git commit -s -m "fix(vault): reject a slot with an empty wrapped key"

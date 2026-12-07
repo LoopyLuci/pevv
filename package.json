@@ -4,7 +4,7 @@
   "description": "PEVV: an open-source, zero-knowledge password and environment-variable vault for the web, browsers and desktop.",
   "private": true,
   "type": "module",
-  "license": "GPL-3.0-only",
+  "license": "MIT",
   "author": "LoopyLuci",
   "homepage": "https://github.com/LoopyLuci/pevv#readme",
   "repository": {
@@ -22,6 +22,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "build:extension": "node scripts/build-extension.mjs",
+    "build:headless": "node scripts/build-headless.mjs",
     "package:extension": "node scripts/build-extension.mjs --zip",
     "build:desktop-web": "vite build -c vite.desktop.config.ts",
     "desktop:dev": "tauri dev --config desktop/src-tauri/tauri.dev.conf.json",

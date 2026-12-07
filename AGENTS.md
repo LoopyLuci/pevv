@@ -13,6 +13,7 @@ npm run typecheck              # tsc --noEmit (must be clean)
 npm test                       # Vitest unit tests, tests/unit/**
 npm run build                  # web app -> dist/
 npm run build:extension        # extension -> dist-extension/ and dist-extension-firefox/
+npm run build:headless         # pevv-headless -> dist-headless/ (needs `esbuild`, which comes with Vite); also the test fixture tool
 npm run build:desktop-web      # desktop web bundle -> dist-desktop/ (required before cargo compiles the desktop crate)
 npm run desktop:build          # web bundle + Tauri installers (slow)
 npm run test:e2e               # Playwright web e2e (needs `npm run build` and a Chromium)
@@ -35,6 +36,7 @@ src/pevv/store.ts                  Zustand store: the ONLY holder of plaintext a
 src/pevv/sync.ts roster.ts         opt-in ciphertext sync / live device exchange (via host/)
 src/pevv/host/                     the ONLY place that touches the network or build-time config
     config.ts  cloud.ts  relay.ts  locale.ts
+src/pevv/headless/                 pevv-headless: the engine without a UI (INTEGRATION.md)
 src/pevv/ui/                       React views         src/pevv/i18n.ts  EN + ES strings
 src/pevv/extension/                MV3 worker, content script, popup, vault bridge, desktop link, protocol
 src/pevv/desktop/                  webview glue for the Tauri shell (IPC bridge, browser link, auto-type, CLI, passkey provider)
@@ -88,6 +90,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first for anything non-trivial
 | Desktop webview glue, link, CLI, auto-type, passkeys | `tests/unit/pevv.desktop.test.ts`, `pevv.link.test.ts`, `pevv.cli.test.ts`, `pevv.autotype.test.ts`, `pevv.native.test.ts`, `pevv.passkeyProvider.test.ts` |
 | Android (Kotlin core, golden vectors from TypeScript, autofill matching) | `android/app/src/test/java/dev/pevv/app/*Test.kt`; `tests/unit/pevv.android.test.ts` opens a Kotlin-made vault with the TypeScript code |
 | Sync merge, rotation, staging (TS and Kotlin share scenarios and goldens) | `tests/unit/pevv.sync-scenarios.test.ts`, `pevv.sync-store.test.ts`, `android/.../SyncScenarioTest.kt`; SQL: `npm run test:sql` (`tests/sql/`) |
+| Headless program, protocol, service vaults (builds and runs the real program) | `tests/unit/pevv.headless.test.ts`; Rust client: `cd clients/rust/pevv-client && PEVV_ROOT=<repo> cargo test` |
 | Rust shell | `#[cfg(test)]` modules in `desktop/src-tauri/src/*.rs` (`cargo test`) |
 | Web e2e (real browser, virtual authenticator) | `tests/e2e/pevv.spec.ts` |
 | Extension e2e | `tests/e2e-extension/*.spec.ts`, `tests/e2e-extension/firefox/` |

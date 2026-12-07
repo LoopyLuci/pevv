@@ -4,6 +4,12 @@ PEVV history. PEVV was developed as part of Luciverse until it moved to this rep
 PEVV entries from that project's log, lightly cleaned. Earlier entries mention the Luciverse site, the Android app and
 the original sync; those do not apply to this repository as written (the Android app here is a new native app, see [CLIENT_ANDROID.md](CLIENT_ANDROID.md)).
 
+## Unreleased
+
+- **Licence:** PEVV is now MIT (was GPL-3.0-only). `LICENSE`, `package.json`, the transport crate, README, CONTRIBUTING and the Android About text are updated.
+
+- Headless use for other projects ([INTEGRATION.md](INTEGRATION.md)): `pevv-headless` (`src/pevv/headless/`, `npm run build:headless`), a Node program that opens the same vault file with a key file or password and answers a line protocol (`pevv-headless/1`) or runs `env`, `names`, `get`, `set`, `run`, `provision`. No format change: variables are chosen with the desktop `pevv run` logic (`cli.ts`), unlock uses the existing `usb-key` slot, `provision` writes a scoped service vault with no password slot. Rust client `clients/rust/pevv-client` (MIT). Test fixture tool `dist-headless/pevv-fixture.mjs`. Tests: `tests/unit/pevv.headless.test.ts`, `cargo test` in the client.
+
 ## 0.2.3
 
 - Direct sync with no server, over WebRTC ([SYNC.md](SYNC.md#direct-sync-no-server)): "Direct sync (no server)" in Settings > Behavior and on the "Have a vault" screen. Start (show code) and Join (scan code) exchange connection codes as QR frames, saved images or pasted text (no ICE server unless a STUN address is saved). A mutual HMAC proof keyed by the vault key (HKDF, info `pevv-p2p-v1`, bound to both DTLS fingerprints), six matching words that both people confirm, then the sealed vault file in 16 KiB chunks with a whole-file SHA-256 and a merge on each side. Empty devices receive without the proof. English and Spanish strings added. Tests in `tests/unit/pevv.p2p.test.ts` and `tests/unit/pevv.p2p-state.test.ts`.

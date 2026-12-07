@@ -616,7 +616,7 @@ traffic graph visible to the relay; no constant-rate padding; identity keys sent
 
 | Item | License | Consequence |
 |---|---|---|
-| PEVV | GPL-3.0-only (`package.json`, `LICENSE`) | The combined work is GPL-3.0-only. |
+| PEVV | MIT (`package.json`, `LICENSE`; was GPL-3.0-only until 2026-12-06) | The combined work is MIT if every vendored part is MIT-compatible. |
 | TransferDaemon | The `LICENSE` file is **MIT** only (copyright "TransferDaemon Contributors"). The README and badge say "MIT OR Apache-2.0" and ask contributors to license under both, but no `LICENSE-APACHE` file exists. | MIT is compatible with GPL-3.0 (permissive code may be included in a GPL-3.0 work). Even if Apache-2.0 applied, it is compatible with GPL-3.0 (not with GPL-2.0-only). **Treat TransferDaemon as MIT**, and ask upstream to add the Apache text or correct the README. Re-checked at `10b5d7d` (2026-11-29): unchanged (MIT `LICENSE` only, README still says MIT OR Apache-2.0, the crate manifests have no `license` field). The new TypeScript package is MIT. |
 | Transferd (spec) | MIT | Documentation and specification; no combination issue. |
 | Dependencies of `transferd-overlay` | Need an inventory (`cargo deny check licenses`, `cargo about`). Direct crates seen: `ml-kem`, `ml-dsa` (a release candidate), `ed25519-dalek` (BSD-3-Clause), `x25519-dalek`, `aes-gcm`, `blake3`, `tokio`, `tokio-tungstenite`, `bincode`, `rsa`, `socket2`. | Expected to be MIT, Apache-2.0 or BSD. Verify, do not assume; add `deny.toml` to CI. `arti-client` (optional Tor feature) must stay off. |

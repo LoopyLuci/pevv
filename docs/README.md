@@ -11,6 +11,7 @@
 | [CLIENT_DESKTOP.md](CLIENT_DESKTOP.md) | The Tauri desktop app, native passkeys, auto-type, the `pevv` CLI, the Windows passkey provider. |
 | [CLIENT_ANDROID.md](CLIENT_ANDROID.md) | The Android app: build, run, install, sign, status. |
 | [ANDROID.md](ANDROID.md) | The Android app's design: Kotlin port, golden tests, autofill, passkeys, security choices. |
+| [INTEGRATION.md](INTEGRATION.md) | PEVV as the secrets layer for DevPlat, ComputeFabric and the Email-SMS platform: the headless program, its line protocol, scoped service vaults, the Rust client, threat model changes, phases, status. |
 | [SYNC_SELF_HOSTING.md](SYNC_SELF_HOSTING.md) | Optional sync and vault-QR relay: Supabase setup, build-time configuration, passkey rpId. |
 | [RELEASING.md](RELEASING.md) | Versions, tags, the release workflow, signing status. |
 | [CHANGELOG.md](CHANGELOG.md) | History. |
