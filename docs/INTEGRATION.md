@@ -301,8 +301,9 @@ Licence inventory for the MIT relicensing (2026-12-06; `package-lock.json` field
   LGPL-2.1-or-later only as one choice among `Apache-2.0 OR LGPL-2.1-or-later OR MIT`; take MIT.
 - Desktop crate (`desktop/src-tauri`, about 680 crates): permissive, plus 7 MPL-2.0 crates (`cssparser`, `selectors`, `dtoa-short`, `option-ext`,
   and others). MPL-2.0 is file-level copyleft and allows shipping inside an MIT program as long as those files stay available under MPL-2.0 and
-  are not modified. Path crates without a licence field (`pevv-desktop`, `transferd-*`, `relayd`, `ring-channel`): `transferd` is MIT per
-  `docs/TRANSPORT.md`; add a `license` field to each manifest.
+  are not modified. `pevv-desktop` now declares `license = "MIT"` and the Tauri bundle carries `license`, `licenseFile` and the copyright. The path crates
+  `transferd-*`, `relayd` and `ring-channel` belong to the TransferDaemon project (MIT per `docs/TRANSPORT.md`); their manifests have no
+  `license` field and should get one there, not here.
 - Not run: `cargo deny` (not installed), the Android Gradle dependencies, the extension bundles. No conflict with MIT was found where checked.
 
 Not done, or not verified:
