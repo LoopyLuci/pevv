@@ -37,6 +37,9 @@ const run = (cmd: string, args: string[], o: { cwd?: string; input?: string; she
     const child = execFile(cmd, args, { env, cwd: o.cwd ?? root, shell: o.shell ?? false, timeout: 60_000 }, (e, out, err) => {
       done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: String(out), err: String(err) });
     });
+    // A program that exits without reading its input closes the pipe first; that EPIPE is not a test result
+    // (the exit code and output above are), so it must not surface as an unhandled error.
+    child.stdin?.on('error', (e: NodeJS.ErrnoException) => { if (e.code !== 'EPIPE') throw e; });
     child.stdin?.end(o.input ?? '');
   });
 const git = (args: string[], cwd?: string) => run('git', args, cwd ? { cwd } : {});
