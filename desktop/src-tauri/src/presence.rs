@@ -64,6 +64,7 @@ impl SettingsStore {
 
 /// Windows instance id `USB\VID_046D&PID_C52B\5&2A1B&0&3` -> (vid, pid, tail).
 /// Interface entries of a composite device (`...&MI_01`) and root hubs return `None`.
+#[cfg_attr(not(windows), allow(dead_code))] // used by the Windows device scan and the tests
 pub fn parse_instance_id(id: &str) -> Option<(String, String, String)> {
     let mut parts = id.split('\\');
     if !parts.next()?.eq_ignore_ascii_case("USB") {

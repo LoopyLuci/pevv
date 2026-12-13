@@ -24,7 +24,7 @@ pub struct Linux;
 
 /// Is this a Wayland session? (Under XWayland, X11 calls would only see X11 programs, so it counts.)
 pub fn is_wayland(session_type: Option<&str>, wayland_display: Option<&str>, display: Option<&str>) -> bool {
-    session_type.is_some_and(|s| s.eq_ignore_ascii_case("wayland")) || (wayland_display.is_some_and(|w| !w.is_empty()) && display.is_none_or(str::is_empty))
+    session_type.is_some_and(|s| s.eq_ignore_ascii_case("wayland")) || (wayland_display.is_some_and(|w| !w.is_empty()) && display.map_or(true, str::is_empty))
 }
 
 fn wayland_now() -> bool {
