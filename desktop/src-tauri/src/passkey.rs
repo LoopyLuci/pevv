@@ -103,8 +103,8 @@ pub struct Prepared {
     /// The exact bytes whose SHA-256 is the clientDataHash the authenticator signs.
     pub client_data: Vec<u8>,
     pub client_data_json: String,
-    // Read only by the Windows path. TODO: the Linux CTAP path does not yet enforce user verification.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    // Read by the Windows and Linux paths; other platforms have no passkey support.
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     pub require_uv: bool,
 }
 
