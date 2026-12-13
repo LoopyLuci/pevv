@@ -112,3 +112,34 @@ jobs:
           path: android/app/build/outputs/apk/release/*.apk
           retention-days: 7
           if-no-files-found: error
+
+  identity:
+    name: PEVV ID and git-credential-pevv (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The server needs ML-DSA in node:crypto (24.7+); on the version in .nvmrc its tests skip themselves.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: cargo fmt, clippy, test
+        working-directory: clients/rust/pevv-id
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+      - name: Identity tests, the git helper included
+        run: npx vitest run tests/unit/pevv.id
+      - run: npm run build:id

@@ -12,6 +12,9 @@
 | [CLIENT_ANDROID.md](CLIENT_ANDROID.md) | The Android app: build, run, install, sign, status. |
 | [ANDROID.md](ANDROID.md) | The Android app's design: Kotlin port, golden tests, autofill, passkeys, security choices. |
 | [INTEGRATION.md](INTEGRATION.md) | PEVV as the secrets layer for DevPlat, ComputeFabric and the Email-SMS platform: the headless program, its line protocol, scoped service vaults, the Rust client, threat model changes, phases, status. |
+| [IDENTITY.md](IDENTITY.md) | PEVV ID, the identity and security core: accounts, second factors, machine identity, OpenID Connect, the Git credential helper, what is and is not post-quantum. |
+| [IDENTITY-HANDOVER.md](IDENTITY-HANDOVER.md) | PEVV ID: how to run and check it, what is next, open decisions |
+| [THIRD-PARTY.md](THIRD-PARTY.md) | Dependencies PEVV ID adds, their licences and review status. |
 | [SYNC_SELF_HOSTING.md](SYNC_SELF_HOSTING.md) | Optional sync and vault-QR relay: Supabase setup, build-time configuration, passkey rpId. |
 | [RELEASING.md](RELEASING.md) | Versions, tags, the release workflow, signing status. |
 | [CHANGELOG.md](CHANGELOG.md) | History. |

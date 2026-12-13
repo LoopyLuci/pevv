@@ -7,12 +7,9 @@ import type { QrSaveKind } from '../qrsheet';
 import { strength as measure } from '../gen';
 import { usePT, type PKey } from '../i18n';
 import { copySecret, needsReauth, reauthPasskey, reauthPassword, usePevv } from '../store';
+import { btn, btnDanger, btnPrimary, input, label } from './styles';
 
-export const btn = 'inline-flex min-h-9 items-center justify-center gap-1 rounded-md border border-cyan-500/30 bg-space-surface/60 px-3 text-xs text-cyan-50 hover:bg-accent-cyan/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-cyan disabled:opacity-40';
-export const btnPrimary = 'inline-flex min-h-9 items-center justify-center gap-1 rounded-md border border-accent-cyan/60 bg-accent-cyan/20 px-3 text-xs font-semibold text-accent-cyan hover:bg-accent-cyan/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-cyan disabled:opacity-40';
-export const btnDanger = 'inline-flex min-h-9 items-center justify-center gap-1 rounded-md border border-accent-red/50 bg-accent-red/10 px-3 text-xs text-red-200 hover:bg-accent-red/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-red disabled:opacity-40';
-export const input = 'min-h-9 w-full rounded-md border border-space-border bg-space-deep/80 px-2 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent-cyan focus:outline-none';
-export const label = 'flex flex-col gap-1 text-xs text-ink-secondary';
+export { btn, btnDanger, btnPrimary, input, label };
 
 export function download(name: string, text: string, type = 'application/json'): void {
   const url = URL.createObjectURL(new Blob([text], { type }));

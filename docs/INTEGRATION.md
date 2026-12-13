@@ -188,7 +188,7 @@ Does **not** (said plainly):
   environment, **stops the job's start** with a message that contains no value. Runs from forks get nothing.
 - Branch-protection and permission code is untouched: it still decides which job runs and whether it is trusted.
 
-### 5.2 ComputeFabric (`X:\Projects\ComputeFabric`, branch `integration/pevv-secrets`)
+### 5.2 ComputeFabric (`LoopyLuci/ComputeFabric`, branch `integration/pevv-secrets`)
 
 - GUI-DESIGN D17 keeps secrets in the fabric vault. That stays: workers still get values by reference from the owner, sealed at rest by
   the OS, masked in logs. PEVV becomes where a person edits them.
@@ -219,7 +219,7 @@ Rule for every phase: no change to the vault format, AAD strings or HKDF labels.
 
 ## 7. Email-SMS platform
 
-Read-only look at `X:\Projects\Email-SMS-Platform` on 2026-12-06: Rust workspace `mailcore`, `mailnet`, `mailstack`, no commits yet, other
+Read-only look at the Email-SMS-Platform repository on 2026-12-06: Rust workspace `mailcore`, `mailnet`, `mailstack`, no commits yet, other
 session still building. Nothing there was changed. What the platform will hold and where PEVV fits:
 
 | Secret | Where it should live | How it is read |
@@ -248,7 +248,7 @@ A reference implementation (`SecretSource`, an environment source, a PEVV source
 
 ## 8. Other projects
 
-Not started. Candidates seen by name in `X:\Projects` that very likely hold API keys, tokens or credentials: `ABP-Private` and AgenticBotPlatform
+Not started. Candidates seen by name in the owner's projects folder that very likely hold API keys, tokens or credentials: `ABP-Private` and AgenticBotPlatform
 (its tokens are already read from the fabric vault by `abp.token_ref`), `ModelMistress` (hub and API tokens), `CacheIt`, `Luciverse`, `AnonProxy`,
 `OctopusConnectors`, `CryptoMiner` (wallet and pool credentials: keep wallet keys out of any unattended vault), `BrowzeIt`, `PassFind`. A
 look at each project's own docs is needed before proposing a slice; this list is a to-do, not a finding.
@@ -274,7 +274,88 @@ Still open, with a recommendation for each:
    per consuming service, readable only by that service's account. Never put a key file next to its vault. Rotate by provisioning a
    new vault and deleting the old pair.
 
+## 10. PEVV ID: sign-in and machine identity
+
+Sections 1 to 9 are about **secrets** and hold as written: `pevv-headless` opens no connection. **Sign-in** is a separate program,
+the PEVV ID server ([IDENTITY.md](IDENTITY.md)). It never holds a vault key, and a PEVV ID account does not open a vault. A project
+can use either, or both. Section 7's "user passwords are not PEVV" still holds for a project that keeps its own accounts; one that
+adopts PEVV ID stops storing passwords altogether.
+
+| Consumer | Signs people in with | Proves programs with |
+|---|---|---|
+| A web application | OpenID Connect (`/oauth/`) | service identity, then a `pv1` token |
+| An API or Git server | (accepts tokens) | `ResourceServer` in TypeScript, `verify_access_token` in the Rust crate, or `/oauth/introspect` |
+| A command-line tool or daemon | `git-credential-pevv`, or the client's device enrolment | device key or service key; never a stored password |
+
+### 10.1 DevPlat: adoption plan
+
+The owner's aim: DevPlat has its own login, built on PEVV, and nobody sees Git's credential prompt. Nothing in DevPlat has been
+changed. Names below are from its working tree on 2026-12-12.
+
+**Stage 0, no code: web sign-in (tried).** DevPlat's existing OpenID Connect client works with PEVV ID. Checked with a throwaway
+data folder and an unchanged debug build, both on loopback `http`: DevPlat sent the browser to PEVV ID, took the code, verified the
+RS256 ID token and signed the new user in; the same callback a second time did not.
+
+1. In PEVV ID, Administration, Applications: add DevPlat with redirect `<base_url>/api/v1/auth/oidc/callback`, scopes
+   `openid profile email`, algorithm RS256 (DevPlat reads RS256 and ES256), with a secret, no consent screen.
+2. In DevPlat, Administration, Settings: `oidc_enabled`, `oidc_issuer`, `oidc_client_id`, `oidc_client_secret`, `oidc_label`, and
+   `oidc_create_accounts` if unknown people may get an account.
+3. Existing users connect their account under Settings, Sign-in. Do this before turning passwords off.
+
+**What stops this in production.** PEVV ID requires the post-quantum key exchange X25519MLKEM768. DevPlat's outgoing TLS
+(`reqwest` on rustls with `ring`) has no ML-KEM, so it cannot reach an `https` PEVV ID server. Either start PEVV ID with
+`--allow-classical-tls` (which makes **everything** it serves only classically protected) or, better, do stage 1 step 1 first.
+
+**Stage 1: tokens for Git and the API.** After this `git push` uses `git-credential-pevv` and never prompts.
+
+1. TLS: move DevPlat's rustls, tokio-rustls, reqwest and ACME features from `ring` to `aws-lc-rs` with `prefer-post-quantum`. That
+   gives hybrid key exchange both to PEVV ID and, as important, on DevPlat's own listener, which carries the tokens. `aws-lc-sys`
+   needs a C compiler on the build machine.
+2. Verification: vendor `clients/rust/pevv-id` (its `verify_access_token`, `trusted_keys`, `KeySet`, `AccessClaims`) as is
+   done for `pevv-client`. DevPlat has `ml-dsa` 0.1.2; the crate asks for 0.1.3.
+3. Settings, editable under Administration (DevPlat's own rule): `pevv_id_enabled`, `pevv_id_issuer`, `pevv_id_fingerprint`
+   (from `pevv-id fingerprint`), `pevv_id_audience` (DevPlat's base URL). Register that audience in PEVV ID with DevPlat's scope
+   names (`devplat_core::auth::SCOPES`).
+4. `devplat` fetches `/.well-known/pevv-id`, keeps only keys that chain from the pinned fingerprint, caches them, and refetches on
+   an unknown key id. `devplat-core` gets the verification and the mapping, not the fetching (it has no HTTP code).
+5. `app::principal`: a `Bearer` value, or a `Basic` password (older Git), starting with `pv1.` goes to a new
+   `Core::pevv_principal`. `githttp::caller` already goes through `app::principal`; check the package registry, OCI, LFS and MCP
+   paths for their own parsing.
+6. `Core::pevv_principal`: find the user by the **same external identity the web sign-in links** (provider `oidc`, subject
+   `"<issuer> <sub>"`; the ID token and the access token carry the same `sub`). Never match on the name. Then `principal(user, ...)`,
+   which refuses disabled accounts.
+   **Pitfall:** `Principal.scopes == None` means every scope. Always pass `Some(intersection of the token's scopes and SCOPES)`,
+   empty included.
+7. Tokens are about 5 KB (over 7 KB inside `Basic`): check the header limit of any proxy in front, 16 KB or more.
+8. Revocation: offline verification accepts a token for up to 10 minutes after a device is revoked. Use introspection where that is
+   too long.
+9. On each developer machine: `git-credential-pevv login https://git.example --issuer https://id.example --pin <fingerprint>`, then
+   the two `git config` lines it prints.
+10. Tests DevPlat should add: a real push and clone with a PEVV token; wrong audience, wrong issuer, expired, one signature of the
+    two altered, unlinked user, disabled user, a token without `repo:write` pushing, a protected branch.
+
+Branch protection and permissions need no change: the token becomes a `Principal` and takes the same road as every other.
+
+**Stage 2: DevPlat's login page.** DevPlat's page shows one button that goes to PEVV ID; PEVV ID's pages are the login, named after
+the product through `appName` in its `config.json`. Add a DevPlat setting that turns local password sign-in and self-registration
+off, keeping one administrator with a password as a way back in. SSH keys and existing `dpt_` tokens keep working until removed.
+
+A password form **inside** DevPlat's own pages is not proposed. PEVV ID refuses a browser session from another origin on purpose;
+allowing it would let the embedding site's script see the password. It would also mean either sharing a host name (both use
+`/api/v1/`) or opening the API to other origins. If the owner wants the form itself to live in DevPlat, that is a design change to
+decide, not a configuration.
+
+**Stage 3, later:** runners as service identities instead of stored job credentials; `pvt_` API tokens for agents, checked by
+introspection; organisations and teams from the token's `orgs` claim.
+
+### 10.2 ComputeFabric, Email-SMS and others
+
+Not looked at in detail for sign-in, and nothing changed in them. The pieces they would use: a service identity per node
+(`pevv-id` crate), `verify_access_token` on the receiving side, OpenID Connect for any web interface.
+
 ## Status: what works, what is tested, what is not done
+
+This section is about the secrets layer (sections 1 to 9); PEVV ID has its own in [IDENTITY.md](IDENTITY.md#status).
 
 Updated 2026-12-06. Committed on local branches only; nothing is pushed or merged. PEVV: `integration/headless-core`; ComputeFabric and
 DevPlat: `integration/pevv-secrets` (each in its own repository).

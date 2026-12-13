@@ -13,6 +13,7 @@ npm run typecheck              # tsc --noEmit (must be clean)
 npm test                       # Vitest unit tests, tests/unit/**
 npm run build                  # web app -> dist/
 npm run build:extension        # extension -> dist-extension/ and dist-extension-firefox/
+npm run build:id               # PEVV ID server, TypeScript client and account pages -> dist-id/
 npm run build:headless         # pevv-headless -> dist-headless/ (needs `esbuild`, which comes with Vite); also the test fixture tool
 npm run build:desktop-web      # desktop web bundle -> dist-desktop/ (required before cargo compiles the desktop crate)
 npm run desktop:build          # web bundle + Tauri installers (slow)
@@ -37,6 +38,8 @@ src/pevv/sync.ts roster.ts         opt-in ciphertext sync / live device exchange
 src/pevv/host/                     the ONLY place that touches the network or build-time config
     config.ts  cloud.ts  relay.ts  locale.ts
 src/pevv/headless/                 pevv-headless: the engine without a UI (INTEGRATION.md)
+src/pevv/id/                       PEVV ID, the sign-in server and its clients (IDENTITY.md): shared/ formats, server/ (Node 24.7+),
+                                   client/ TypeScript, ui/ account pages (account.html); Rust client in clients/rust/pevv-id
 src/pevv/ui/                       React views         src/pevv/i18n.ts  EN + ES strings
 src/pevv/extension/                MV3 worker, content script, popup, vault bridge, desktop link, protocol
 src/pevv/desktop/                  webview glue for the Tauri shell (IPC bridge, browser link, auto-type, CLI, passkey provider)
@@ -65,7 +68,8 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first for anything non-trivial
 5. **AEAD with bound associated data.** Every sealed value uses AES-256-GCM, a fresh random 96-bit IV and the AAD from
    `crypto.ts` (`aad.*`). Keep the sealed meta index and the 2FA flags authoritative over their plaintext hints.
 6. **KDF floors and downgrade protection.** Do not lower Argon2id (m 19456, t 2) or PBKDF2 (600 000) minimums. Reject weaker parameters on unlock.
-7. **No network outside `src/pevv/host/`.** The core, UI and workers must work with no network and must never send anything but the
+7. **No network outside `src/pevv/host/`** (in the vault; PEVV ID's `id/server/` and `id/client/` are the other places that may
+   open a connection, and nothing outside `src/pevv/id/` may import from it). The core, UI and workers must work with no network and must never send anything but the
    ciphertext file / relay ciphertext. Sync stays opt-in and off unless `VITE_PEVV_SYNC_URL` and `VITE_PEVV_SYNC_ANON_KEY` are set at build time.
 8. **No hard-coded endpoints, keys or hostnames.** Configuration is `VITE_PEVV_*` (web) or `PEVV_RP_ID` (desktop shell). Never commit a
    service-role key, a signing key, a real vault, a token or a machine path.
@@ -91,6 +95,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first for anything non-trivial
 | Android (Kotlin core, golden vectors from TypeScript, autofill matching) | `android/app/src/test/java/dev/pevv/app/*Test.kt`; `tests/unit/pevv.android.test.ts` opens a Kotlin-made vault with the TypeScript code |
 | Sync merge, rotation, staging (TS and Kotlin share scenarios and goldens) | `tests/unit/pevv.sync-scenarios.test.ts`, `pevv.sync-store.test.ts`, `android/.../SyncScenarioTest.kt`; SQL: `npm run test:sql` (`tests/sql/`) |
 | Headless program, protocol, service vaults (builds and runs the real program) | `tests/unit/pevv.headless.test.ts`; Rust client: `cd clients/rust/pevv-client && PEVV_ROOT=<repo> cargo test` |
+| PEVV ID (server tests skip below Node 24.7) | `tests/unit/pevv.id.*.test.ts`; Rust: `cd clients/rust/pevv-id && cargo test` (build the helper first for the git test) |
 | Rust shell | `#[cfg(test)]` modules in `desktop/src-tauri/src/*.rs` (`cargo test`) |
 | Web e2e (real browser, virtual authenticator) | `tests/e2e/pevv.spec.ts` |
 | Extension e2e | `tests/e2e-extension/*.spec.ts`, `tests/e2e-extension/firefox/` |

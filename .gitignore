@@ -37,3 +37,10 @@ Thumbs.db
 *.tmp
 *.tmp.mjs
 dist-headless/
+
+# PEVV ID (identity server and Rust clients)
+dist-id/
+clients/rust/*/target/
+keys.json
+id.sqlite
+id.sqlite-*

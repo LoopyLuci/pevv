@@ -6,6 +6,8 @@ the original sync; those do not apply to this repository as written (the Android
 
 ## Unreleased
 
+- **PEVV ID** ([IDENTITY.md](IDENTITY.md)), a self-hosted sign-in server for other projects: accounts, invitations, recovery, OPAQUE password sign-in, TOTP, security keys and passkeys, recovery codes, step-up, device and service identities, API tokens, OpenID Connect, organisations and teams, a hash-chained audit log, account pages in English and Spanish, a TypeScript client, a Rust client and `git-credential-pevv`. Tokens carry both an Ed25519 and an ML-DSA-65 signature; TLS requires X25519MLKEM768 unless told otherwise. The password exchange and today's security keys are **not** post-quantum. No independent security review. The vault and its format are unchanged. New dependencies: [THIRD-PARTY.md](THIRD-PARTY.md). `usePT()` now returns the same function until the language changes.
+
 - **Licence:** PEVV is now MIT (was GPL-3.0-only). `LICENSE`, `package.json`, the transport crate, README, CONTRIBUTING and the Android About text are updated.
 
 - Headless use for other projects ([INTEGRATION.md](INTEGRATION.md)): `pevv-headless` (`src/pevv/headless/`, `npm run build:headless`), a Node program that opens the same vault file with a key file or password and answers a line protocol (`pevv-headless/1`) or runs `env`, `names`, `get`, `set`, `run`, `provision`. No format change: variables are chosen with the desktop `pevv run` logic (`cli.ts`), unlock uses the existing `usb-key` slot, `provision` writes a scoped service vault with no password slot. Rust client `clients/rust/pevv-client` (MIT). Test fixture tool `dist-headless/pevv-fixture.mjs`. Tests: `tests/unit/pevv.headless.test.ts`, `cargo test` in the client.

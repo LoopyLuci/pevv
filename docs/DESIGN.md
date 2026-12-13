@@ -118,6 +118,8 @@ Compared against 1Password and Bitwarden; gaps filled:
   offline guessing is bounded by Argon2id cost instead.
 - JS cannot guarantee zeroing memory; we wipe buffers we own and drop references.
 
+This model is for the vault. The sign-in server, PEVV ID, has its own threats and limits in [IDENTITY.md](IDENTITY.md#3-threats).
+
 ## 4. CSP / headers
 
 The web app ships `public/_headers` (Cloudflare Pages / Netlify format). It is an **enforced** policy:

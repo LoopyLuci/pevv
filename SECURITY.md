@@ -23,6 +23,7 @@ In scope:
 - The browser extension: filling into the wrong origin or frame, content-script/worker messaging, native-messaging link to the desktop app.
 - The desktop app: IPC commands, the named pipe / socket, file handling, clipboard, auto-type, the `pevv` CLI, CSP.
 - The optional sync backend schema and policies (`supabase/`) and the relay.
+- PEVV ID, the sign-in server, its clients and `git-credential-pevv`: `src/pevv/id/`, `clients/rust/pevv-id/` ([IDENTITY.md](docs/IDENTITY.md)).
 - CI and release workflows (supply-chain issues, leaked tokens).
 
 Out of scope:
