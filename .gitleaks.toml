@@ -27,3 +27,12 @@ regexes = ['''PASSKEY_PROVIDER_AAGUID''']
 [[allowlists]]
 description = "Generated test vectors (scripts/android-vectors.mjs): throwaway keys made for the cross-client tests, never used anywhere real."
 paths = ['''android/app/src/test/resources/vectors/''']
+
+[[allowlists]]
+description = "Shared test fixtures: throwaway vault and proof keys and fake passwords used only by the cross-client and health tests."
+paths = ['''tests/shared/p2p\.json''', '''tests/shared/health\.json''']
+
+[[allowlists]]
+description = "A fake password in a unit test."
+paths = ['''tests/unit/pevv\.p2p-state\.test\.ts''']
+regexes = ['''hunter2-plain''']
