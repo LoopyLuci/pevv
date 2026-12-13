@@ -77,7 +77,12 @@ export async function main(argv: string[]): Promise<number> {
     const p = paths(data);
     if (fs.existsSync(p.db)) throw new Usage(`${p.db} exists already`);
     saveKeys(p.keys, newKeyFile(issuer, Math.floor(Date.now() / 1000)), true);
-    if (!fs.existsSync(p.config)) fs.writeFileSync(p.config, `${JSON.stringify(defaultConfig(issuer), null, 2)}\n`, { mode: 0o600 });
+    // Created only if absent, in one step: an existing config (or one made meanwhile) is kept, never overwritten.
+    try {
+      fs.writeFileSync(p.config, `${JSON.stringify(defaultConfig(issuer), null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    }
     const app = open(data);
     app.audit('system', 'server.init', issuer);
     console.log(`Created ${data}\nServer key fingerprint (pin this): ${app.keys.pin}\nNext: pevv-id invite --data ${data} --admin`);

@@ -2,7 +2,7 @@
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as https from 'node:https';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { ready } from '@serenity-kit/opaque';
 import type { App } from './app';
 import { handle, SECURITY_HEADERS, secure, type RawRequest, type Route } from './http';
@@ -43,12 +43,29 @@ export function clientIp(app: App, req: http.IncomingMessage): string {
   return peer;
 }
 
-function serveStatic(app: App, uiDir: string, path: string, res: http.ServerResponse): boolean {
-  const page = PAGES.has(path);
-  if (!page && !path.startsWith('/assets/')) return false;
+/**
+ * The files the UI may serve, keyed by URL path: `account.html` and every regular file under `assets/`, listed once at
+ * start-up. A request is only ever looked up in this map, so no file path is built from the URL.
+ */
+export function uiFiles(uiDir: string): Map<string, string> {
   const root = resolve(uiDir);
-  const file = resolve(join(root, page ? 'account.html' : path));
-  if (file !== root && !file.startsWith(root + sep)) return false;
+  const files = new Map<string, string>([['/account.html', join(root, 'account.html')]]);
+  const walk = (dir: string, prefix: string): void => {
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.isDirectory()) walk(join(dir, e.name), `${prefix}/${e.name}`);
+      else if (e.isFile()) files.set(`${prefix}/${e.name}`, join(dir, e.name));
+    }
+  };
+  walk(join(root, 'assets'), '/assets');
+  return files;
+}
+
+function serveStatic(app: App, files: Map<string, string>, path: string, res: http.ServerResponse): boolean {
+  const page = PAGES.has(path);
+  const file = files.get(page ? '/account.html' : path);
+  if (!file) return false;
   let data: Buffer;
   try { data = fs.readFileSync(file); } catch { return false; }
   res.writeHead(200, {
@@ -64,11 +81,12 @@ function serveStatic(app: App, uiDir: string, path: string, res: http.ServerResp
 }
 
 export function requestListener(app: App, uiDir: string | null) {
+  const files = uiDir ? uiFiles(uiDir) : null;
   return (req: http.IncomingMessage, res: http.ServerResponse): void => {
     const url = req.url ?? '/';
     const path = url.split('?')[0]!;
     // `/oauth/authorize` is a page; the authorisation itself is an API call that page makes.
-    if (req.method === 'GET' && uiDir && serveStatic(app, uiDir, path, res)) return;
+    if (req.method === 'GET' && files && serveStatic(app, files, path, res)) return;
     const chunks: Buffer[] = [];
     let size = 0;
     req.on('data', (c: Buffer) => {
