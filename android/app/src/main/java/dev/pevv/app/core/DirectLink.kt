@@ -139,7 +139,9 @@ class DirectLink private constructor(
             answerSdp = ""
             throw P2pError("bad-code")
         }
-        put { it.copy(phase = P2pPhase.CONNECTING) }
+        // The channel can open, and the handshake move on, before setRemoteAnswer returns: only a link still showing its
+        // code becomes CONNECTING, so a later phase (VERIFYING, WORDS, ...) is never moved back.
+        put { if (it.phase == P2pPhase.OFFER_READY) it.copy(phase = P2pPhase.CONNECTING) else it }
     }
 
     /** The person's decision about the six words: they match, or not. */

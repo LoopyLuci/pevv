@@ -148,6 +148,9 @@ class DirectLinkTest {
         var remote: MemPeer? = null
         var noCandidates = false
         var tamper: ((Any) -> Any?)? = null
+
+        /** Runs inside [setRemoteAnswer] after the channels open, before it returns: lets a test hold the call open. */
+        var afterConnect: (suspend () -> Unit)? = null
         private var channel: MemChannel? = null
 
         @Volatile override var onDataChannel: ((RtcChannel) -> Unit)? = null
@@ -174,6 +177,7 @@ class DirectLinkTest {
             theirs.peer = mine
             mine.connectNow()
             theirs.connectNow()
+            afterConnect?.invoke()
         }
 
         override suspend fun awaitGathered(ms: Long) {}
@@ -219,7 +223,12 @@ class DirectLinkTest {
 
     private suspend fun DirectLink.end(): P2pSnapshot = state.first { it.phase.terminal }
 
-    private suspend fun DirectLink.atWords(): P2pSnapshot = state.first { it.phase == P2pPhase.WORDS }
+    /** Waits for the six words. A link that ends first fails the test at once with its error, instead of at the deadline. */
+    private suspend fun DirectLink.atWords(): P2pSnapshot {
+        val s = state.first { it.phase == P2pPhase.WORDS || it.phase.terminal }
+        assertEquals("ended before the words: ${s.error}", P2pPhase.WORDS, s.phase)
+        return s
+    }
 
     /** Both people look at the six words and confirm they match. */
     private suspend fun confirmBoth(a: DirectLink, b: DirectLink) {
@@ -284,6 +293,20 @@ class DirectLinkTest {
         offer.confirmWords(false)
         assertEquals("declined", offer.end().error)
         assertEquals("peer-declined", answer.end().error)
+    }
+
+    @Test fun aChannelThatOpensBeforeTheAnswerIsSetDoesNotMoveThePhaseBack() = scoped {
+        val (file, key) = vaultWith("first password", 10)
+        val (offerPeer, answerPeer) = peers()
+        val offer = DirectLink.offer(Device(file, key, eff), RtcFactory { offerPeer }, this, fast)
+        val answer = DirectLink.answer(Device(file, key, eff), offer.sdp, RtcFactory { answerPeer }, this, fast)
+        // The handshake reaches the words while setRemoteAnswer is still running, as a fast real connection can.
+        offerPeer.afterConnect = { offer.state.first { it.phase == P2pPhase.WORDS } }
+        offer.acceptAnswer(answer.sdp)
+        assertEquals(P2pPhase.WORDS, offer.state.value.phase)
+        confirmBoth(offer, answer)
+        assertEquals(P2pPhase.DONE, offer.end().phase)
+        assertEquals(P2pPhase.DONE, answer.end().phase)
     }
 
     @Test fun cancellingOnOneSideCancelsBoth() = scoped {
