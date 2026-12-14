@@ -128,6 +128,30 @@ describe.skipIf(!NODE_OK)('services and resource servers', () => {
     await expect(thief.introspect(accessToken)).rejects.toEqual(refusal(401, 'invalid_client'));
   });
 
+  it('introspection sees a disabled account at once, offline verification only after the token expires', async () => {
+    const b = await makeUser(w.s, 'alice');
+    const { token } = await b.client.createApiToken({ name: 'ci', audience: API, scopes: ['repo:read'], days: 1 });
+    expect(await w.resource.introspect(token)).toMatchObject({ active: true });
+    await w.root.client.stepUpPassword(PASSWORD);
+    await w.root.client.admin.setDisabled('alice', true);
+    expect(await w.resource.introspect(token)).toEqual({ active: false });
+    await w.root.client.admin.setDisabled('alice', false);
+    // A service whose identity is switched off is refused as well.
+    const { keys, id } = await addRunner(w);
+    const { accessToken } = await w.s.machine().token(keys, { subject: id, resource: API });
+    expect(await w.resource.introspect(accessToken)).toMatchObject({ active: true, kind: 'service' });
+    w.s.app.db.run('UPDATE services SET disabled = 1 WHERE id = ?', id);
+    expect(await w.resource.introspect(accessToken)).toEqual({ active: false });
+  });
+
+  it('introspection refuses a missing secret, an unknown resource server and an oversized token', async () => {
+    const post = (body: Record<string, string>) => form(`${w.s.url}/oauth/introspect`, body);
+    expect((await post({ token: 'pv1.x' })).status).toBe(401);
+    expect((await post({ token: 'pv1.x', client_id: 'https://nobody.example.test', client_secret: w.secret })).status).toBe(401);
+    expect((await post({ token: 'x'.repeat(20_000), client_id: API, client_secret: w.secret })).status).toBe(400);
+    expect(await (await post({ token: 'garbage', client_id: API, client_secret: w.secret })).json()).toEqual({ active: false });
+  });
+
   it('an API token is checked by introspection and dies when revoked', async () => {
     const b = await makeUser(w.s, 'alice');
     await expect(b.client.createApiToken({ name: 'x', audience: API, scopes: ['admin'] })).rejects.toEqual(refusal(400, 'bad-scope'));
@@ -295,6 +319,22 @@ describe.skipIf(!NODE_OK)('OpenID Connect', () => {
     expect((await refresh(first.refresh_token)).status).toBe(400);
     expect((await refresh(second.refresh_token)).status).toBe(400);
     expect(await w.resource.introspect(second.access_token)).toEqual({ active: false });
+  });
+
+  it('refuses a code verifier that RFC 7636 does not allow, even when its hash matches', async () => {
+    const c = await client('RS256');
+    for (const short of ['v'.repeat(42), 'v'.repeat(129), `${'v'.repeat(43)} `]) {
+      const hashed = nc.createHash('sha256').update(short).digest('base64url');
+      const { redirect } = await alice.client.authorizeDecide(params(c.id, { code_challenge: hashed }), true);
+      const code = new URL(redirect).searchParams.get('code')!;
+      expect((await exchange(c, code, { code_verifier: short })).status).toBe(400);
+    }
+  });
+
+  it('only registers redirect addresses that cannot carry credentials or run script', async () => {
+    for (const redirect of ['https://user:pw@app.example.test/cb', 'blob:https://app.example.test/x', 'javascript:alert(1)', 'https://app.example.test/cb#frag']) {
+      await expect(w.root.client.admin.addClient({ name: 'bad', redirectUris: [redirect], scopes: ['openid'] })).rejects.toEqual(refusal(400, 'bad-request'));
+    }
   });
 
   it('never redirects to an address that is not registered, and requires PKCE', async () => {

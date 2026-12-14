@@ -345,12 +345,44 @@ allowing it would let the embedding site's script see the password. It would als
 `/api/v1/`) or opening the API to other origins. If the owner wants the form itself to live in DevPlat, that is a design change to
 decide, not a configuration.
 
-**Stage 3, later:** runners as service identities instead of stored job credentials; `pvt_` API tokens for agents, checked by
-introspection; organisations and teams from the token's `orgs` claim.
+**Stage 3: runners, agents and organisations (design; nothing in DevPlat is changed, and PEVV ID needs no new code for it).**
+
+1. *Runners as service identities.* Each runner gets a PEVV ID service identity (an administrator registers its public key
+   under Administration > Services, with `grants: {"<devplat audience>": ["runner:claim", ...]}`). A runner signs a `pa1`
+   assertion with its key and receives a 10-minute `pv1` token with `kind: service`. DevPlat verifies it as in stage 1 and maps
+   `(iss, sub)` of a *service* to a runner record (a new table, never a user). The scopes of the token are the runner's
+   rights; DevPlat adds the scope names it needs to its audience (`devplat_core::auth::SCOPES`). Job credentials stop being
+   stored: a job gets a token when it starts and none is kept. A runner's key is revoked by disabling or removing the service
+   in PEVV ID; introspection (below) makes that immediate.
+2. *`pvt_` API tokens for agents.* A person makes one in the account page: audience = DevPlat, scopes, an expiry. DevPlat calls
+   `POST /oauth/introspect` (form: `token`, `client_id` = its audience, `client_secret` = the secret shown once when the audience
+   was registered) and reads `active`, `sub`, `username`, `scope`, `exp`, `orgs`. Same mapping as a person's `pv1` token
+   (`provider oidc`, subject `"<issuer> <sub>"`), same pitfall: pass `Some(scopes)`, empty included. Cache an `active` answer for
+   at most 30 seconds, and nothing when `active` is false.
+3. *Organisations and teams from the token.* Register the audience with `groups: true`; tokens then carry
+   `orgs: [{id, name, role, teams}]`. DevPlat maps an org `id` (never the name) to its own organisation, and decides what `owner`,
+   `admin`, `member` and each team may do. Membership is refreshed on every new token (10 minutes), or at once through
+   introspection.
+4. *Order.* Runners first (smallest change: one table and one mapping), then `pvt_` tokens (the introspection call), then groups.
+5. *Tests DevPlat should add.* A runner token for a disabled service; a service token presented where a person's is expected
+   (`kind` check); a `pvt_` token after revocation; an `orgs` claim that loses a member; a token for another audience.
+
+What PEVV ID already offers for this (no new code): service identities with per-audience grants, the assertion grant, `pvt_`
+tokens, introspection for all three token kinds, organisations and teams in the token. Email-SMS shows the receiving side in Rust
+(`crates/mailstack/src/pevv_auth.rs`).
 
 ### 10.2 ComputeFabric, Email-SMS and others
 
-Not looked at in detail for sign-in, and nothing changed in them. The pieces they would use: a service identity per node
+**Email-SMS (Mailstack), 2026-12-14, on its branch `feat/pevv-id-finish`.** Web sign-in through OpenID Connect (linking, optional
+mailbox creation, an administrator's password as the way back in). The API accepts `pv1` access tokens: verified offline with
+the vendored `pevv-id` crate (`verify_access_token`, pinned fingerprint), optionally checked with `/oauth/introspect` on every
+request, each behind a switch under Admin (both off by default); tested against the built PEVV ID program with a valid token,
+wrong audience, expired, revoked, unlinked, disabled and altered tokens. The desktop app signs in with PEVV ID (it is the web
+client in a window). The Android SMS gateway does not: a phone is a device and enrols with a one-use code, and a PEVV ID device
+key needs an ML-DSA signer Android lacks before API 36. TransferDaemon's Mail page switch is not wired; what it needs is
+listed in Email-SMS `docs/TRANSFERDAEMON.md`.
+
+**ComputeFabric and others:** not looked at in detail for sign-in. The pieces they would use: a service identity per node
 (`pevv-id` crate), `verify_access_token` on the receiving side, OpenID Connect for any web interface.
 
 ## Status: what works, what is tested, what is not done

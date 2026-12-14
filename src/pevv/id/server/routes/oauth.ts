@@ -217,7 +217,9 @@ function codeGrant(c: Ctx) {
   }
   app.db.run('UPDATE grants SET code_used = 1 WHERE id = ?', g.id);
   if (g.revoked || g.code_expires <= now || str(c, 'redirect_uri', 2000) !== g.redirect_uri) throw oerr('invalid_grant', 'the code is not valid');
-  if (!equalText(sha256b64url(str(c, 'code_verifier', 200)), g.challenge)) throw oerr('invalid_grant', 'the code verifier does not match');
+  // RFC 7636 section 4.1: 43 to 128 characters of the unreserved set. A short verifier is no proof of anything.
+  const verifier = str(c, 'code_verifier', 128);
+  if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || !equalText(sha256b64url(verifier), g.challenge)) throw oerr('invalid_grant', 'the code verifier does not match');
   const a = app.account(g.account_id);
   if (!a || a.disabled) throw oerr('invalid_grant', 'the account cannot sign in');
   const scopes = scopesOf(g.scopes);

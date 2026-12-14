@@ -45,8 +45,9 @@ function checkUrl(s: string, what: string): string {
   let u: URL;
   try { u = new URL(s); } catch { throw bad(`${what} must be an absolute URL`); }
   if (u.hash) throw bad(`${what} must not have a fragment`);
+  if (u.username || u.password) throw bad(`${what} must not carry a user name or password`);
   if (u.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) throw bad(`${what} must use https (http only for this machine)`);
-  if (['javascript:', 'data:', 'file:', 'vbscript:'].includes(u.protocol)) throw bad(`${what} has a scheme that is not allowed`);
+  if (['javascript:', 'data:', 'file:', 'vbscript:', 'blob:', 'about:', 'filesystem:'].includes(u.protocol)) throw bad(`${what} has a scheme that is not allowed`);
   return s;
 }
 

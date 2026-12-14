@@ -238,37 +238,57 @@ dropped. Not taken: ML-DSA stays offered to authenticators (the server library v
 
 ## Status
 
-Updated 2026-12-12. Not committed: the code is in the working tree of `integration/headless-core`.
+Updated 2026-12-14. The code is on `feat/pevv-id-finish` (from `integration/headless-core`).
 
 **Built.** Everything in sections 2 and 5 to 9: the server and its command line; accounts, invitations, email, recovery, sessions,
-step-up, TOTP, security keys and passkeys, recovery codes, API tokens, devices, service identities, OpenID Connect, organisations and
-teams, administration, rate limits, the hash-chained audit log; the account pages (English and Spanish); the TypeScript client; the
-Rust client and `git-credential-pevv`.
+step-up, TOTP, security keys and passkeys, recovery codes, API tokens, devices, service identities, OpenID Connect, token
+introspection (`/oauth/introspect`: access tokens of people, devices and services, and `pvt_` API tokens, answered only to the
+audience a token is for, so revocation, a revoked grant, a disabled account or a removed device show at once), organisations
+and teams, administration, rate limits, the hash-chained audit log; the account pages (English and Spanish), including the
+administration pages (users, services, applications, service identities, audit) and the account's sessions, devices, API
+tokens and application consents; the TypeScript client; the Rust client and `git-credential-pevv`.
+
+**Hardening in the 2026-12-14 review** (each has a test in `tests/unit/pevv.id.machines.test.ts`):
+
+- The PKCE `code_verifier` must be 43 to 128 characters of the unreserved set (RFC 7636 section 4.1). A short verifier whose hash
+  matched the challenge was accepted before.
+- Redirect addresses and audiences may not carry a user name or password, and `blob:`, `about:` and `filesystem:` join the
+  refused schemes.
+- Introspection tests added for a disabled account, a disabled service, a missing or wrong secret, an unknown resource server
+  and an oversized token.
+
+Reviewed and found sound, no change: audience, issuer, expiry and both-signature checks (TypeScript and Rust agree); exact
+redirect-URI match; PKCE S256 only; single-use codes with grant revocation on reuse; refresh-token rotation with reuse
+detection; constant-time comparison of every secret (hashes through `timingSafeEqual`); `__Host-` `HttpOnly` `SameSite=Strict`
+`Secure` cookies; Origin rule plus JSON-only bodies as CSRF protection; login and second-factor limits that count starts;
+bearer sessions refused when an `Origin` is present; `Cache-Control: no-store` on every reply. Not added on purpose: a
+per-address limit on introspection and revocation, because their secrets have 256 bits and a limit would let one bad client
+lock a resource server out.
 
 **How it is tested.**
 
 | What | Where |
 |---|---|
 | Accounts, factors, recovery, lockout, administration, audit; negative and replay cases | `tests/unit/pevv.id.accounts.test.ts` |
-| Services, devices, resource servers, OpenID Connect | `tests/unit/pevv.id.machines.test.ts` |
+| Services, devices, resource servers, introspection, OpenID Connect | `tests/unit/pevv.id.machines.test.ts` |
 | TLS refuses X25519, P-256 and TLS 1.2; listening; the built program; the network boundary | `tests/unit/pevv.id.server.test.ts` |
 | The three signature libraries agree | `tests/unit/pevv.id.vectors.test.ts`, `clients/rust/pevv-id/tests/` |
 | Real `git clone` and `push` with no prompt, hybrid-only TLS, revocation | `tests/unit/pevv.id.git.test.ts` (needs the helper built; skipped otherwise) |
 | Page loading and the new-password rule | `tests/unit/pevv.id.ui.test.ts` |
+| A consumer: Mailstack accepts `pv1` tokens against the built program (valid, wrong audience, expired, revoked, unlinked, disabled) | Email-SMS `crates/mailstack/tests/pevv_api.rs` |
 
 By hand, in a real browser against a throwaway server: registration, sign-in, authenticator setup, adding and using a security key
 (a stand-in written into the page, not hardware), step-up, recovery codes, administrator reset, device approval for the Git helper,
 consent, organisations, tokens, Spanish, a phone-width window; no content-security-policy violation. An unchanged DevPlat build signed
 a user in through this server's OpenID Connect over loopback `http` ([INTEGRATION.md](INTEGRATION.md#10-pevv-id-sign-in-and-machine-identity)).
 
-**Not verified.**
+**Needs the owner (cannot be done in code).**
 
-- No independent security review of the code. The design had one review by a second agent (section 11).
-- No hardware security key or YubiKey, no authenticator app on a phone, no passkey synced by a real provider.
-- No real SMTP server; mail was checked with a test transport.
-- Windows 10 with Node 24 only. Linux and macOS: not run (including the helper's owner-only key file).
-- No load test, no long-running deployment, no restore from a backup on a second machine.
-- The account pages have two automated tests; the flows above are not repeated by CI.
+- A real YubiKey or other security key test, and a passkey synced by a real provider.
+- A public HTTPS certificate for the issuer (tests use loopback `http`).
+- An independent security review of the code. The design had one review by a second agent (section 11); the 2026-12-14 review
+  above was done by the author of the changes.
+- A real SMTP server, an authenticator app on a phone, Linux and macOS runs, a load test and a restore on a second machine.
 
 **Known limits and differences from the design.**
 
@@ -276,3 +296,5 @@ a user in through this server's OpenID Connect over loopback `http` ([INTEGRATIO
   X25519MLKEM768 unless told `--allow-classical-tls`.
 - The DevPlat build of today cannot reach a PEVV ID server over hybrid-only TLS (its TLS library has no ML-KEM); see INTEGRATION.md.
 - TOTP is HMAC-SHA-1 and passkeys are classical in practice; the password exchange is not post-quantum (section 4).
+- The Rust client has no `introspect` call; consumers post to `/oauth/introspect` themselves (Mailstack does, with `client_id`
+  and `client_secret` in the form).
