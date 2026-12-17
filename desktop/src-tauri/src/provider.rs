@@ -48,6 +48,7 @@ pub struct CredMeta {
 }
 
 /// The build number out of a `CurrentBuildNumber` registry value ("26100").
+#[cfg_attr(not(windows), allow(dead_code))] // used by the Windows build check and the tests
 pub fn parse_build(s: &str) -> Option<u32> {
     s.trim().trim_end_matches('\0').parse().ok().filter(|b| *b > 0)
 }

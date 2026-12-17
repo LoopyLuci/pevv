@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - 'desktop/**'
+      - 'clients/rust/pevv-id/**'
       - 'package-lock.json'
       - '.github/workflows/rust.yml'
   pull_request:
     paths:
       - 'desktop/**'
+      - 'clients/rust/pevv-id/**'
       - 'package-lock.json'
       - '.github/workflows/rust.yml'
 

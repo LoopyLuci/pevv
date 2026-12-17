@@ -2,7 +2,7 @@
 name = "pevv-transport"
 version = "0.1.0"
 edition = "2021"
-license = "GPL-3.0-only"
+license = "MIT"
 description = "PEVV device transport: PSP/1 sync protocol, identity sealing and pairing over the Transferd overlay (ciphertext only, off by default)"
 publish = false
 

@@ -30,6 +30,7 @@ format** ([VAULT_FORMAT.md](VAULT_FORMAT.md)), so a vault made in one client ope
 | `host/` | **The seam to the outside world** (below). The only code that talks to Supabase or reads build-time configuration. |
 | `ui/` | React views (items, tools, auth, QR). Language strings are in `i18n.ts` (EN and ES). |
 | `extension/` | Browser extension: service worker, content script, popup, vault-screen bridge, desktop link. |
+| `headless/` | `pevv-headless`: the engine without a UI, for programs with no person at the keyboard (line protocol, scoped service vaults). Node only; see [INTEGRATION.md](INTEGRATION.md). |
 | `desktop/` | Desktop webview glue: IPC bridge, browser link, auto-type, CLI access, passkey provider. |
 | `brand/` | The padlock logo. |
 

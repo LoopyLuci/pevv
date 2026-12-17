@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/LoopyLuci/pevv/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LoopyLuci/pevv/actions/workflows/ci.yml/badge.svg" /></a>
-  <img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue" />
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue" />
 </p>
 
 > PEVV was originally developed as part of Luciverse and now lives here as an independent project.
@@ -102,4 +102,4 @@ docs/                architecture, vault format, crypto, clients, sync, releasin
 
 - [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [AGENTS.md](AGENTS.md) for AI coding agents.
 - Report vulnerabilities **privately** via [GitHub Security Advisories](https://github.com/LoopyLuci/pevv/security/advisories/new). See [SECURITY.md](SECURITY.md).
-- Licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
+- Licensed under the [MIT License](LICENSE) (`MIT`).

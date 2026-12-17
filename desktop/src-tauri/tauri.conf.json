@@ -33,7 +33,9 @@
     "category": "Utility",
     "shortDescription": "PEVV password and secrets vault",
     "longDescription": "PEVV is an encrypted vault for passwords, secrets and one-time codes. The vault file is encrypted with Argon2id and AES-GCM and is the same format as the PEVV web app, Android app and browser extension.",
-    "copyright": "PEVV contributors",
+    "copyright": "Copyright (c) 2026 LoopyLuci",
+    "license": "MIT",
+    "licenseFile": "../../LICENSE",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

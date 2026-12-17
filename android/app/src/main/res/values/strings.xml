@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="about_body">PEVV %1$s. Password and environment variable vault. Free software (GPL-3.0). Vaults are encrypted on this device; the same file opens in the web app, the browser extension and the desktop app.</string>
+    <string name="about_body">PEVV %1$s. Password and environment variable vault. Free software (MIT). Vaults are encrypted on this device; the same file opens in the web app, the browser extension and the desktop app.</string>
     <string name="about_rp">Passkey relying-party ID used for passkey unlock: %1$s</string>
     <string name="add_number">Add a number</string>
     <string name="add_passkey">Add a passkey</string>
